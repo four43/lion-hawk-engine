@@ -25,10 +25,10 @@ test('a dir source loads tiles sync and async, caches them, and peek says what i
 });
 
 test('tiles outside the world are null, and so is a missing file inside it (open sea, not an error)', async (t) => {
-  const w = world({ skip: (d, i, j) => d === 2 && i === 3 && j === 3 }); t.after(w.cleanup);
+  const w = world({ skip: (d, i, j) => d === 2 && i === 3 && j === 3 }); t.after(w.cleanup); // depth 2: 16 tiles a side
   const src = createTileSource({ dir: w.dir, manifest: w.manifest });
   assert.equal(src.loadSync(2, -1, 0), null);
-  assert.equal(src.loadSync(2, 4, 0), null);
+  assert.equal(src.loadSync(2, 16, 0), null);
   assert.equal(await src.load(2, 3, 3), null);
   assert.equal(src.peek(2, 3, 3), null);
 });

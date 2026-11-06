@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeTile, tileSamples } from '../../../src/kits/terrain/tiles/format.js';
 
-export const MANIFEST = { version: 5, half: 512, cells: 16, apron: 2, rootSpacing: 64, hStep: 0.01, bakedDepths: 3, depths: 5, seaLevel: 0,
-  materials: ['grass', 'gravel', 'asphalt'] }; // depth 2: 16 m spacing, 256 m tiles, 4 × 4 tiles
+export const MANIFEST = { version: 5, half: 2048, cells: 16, apron: 2, rootSpacing: 64, hStep: 0.01, bakedDepths: 3, depths: 5, seaLevel: 0,
+  materials: ['grass', 'gravel', 'asphalt'] }; // depth 2: 16 m spacing, 256 m tiles, 16 × 16 tiles
 
 export const tileSize = (m, d) => m.cells * (m.rootSpacing / 2 ** d);
 export const tilesPerSide = (m, d) => Math.ceil((2 * m.half) / tileSize(m, d));
