@@ -158,6 +158,26 @@ export function createEngine(game, { seed = 1, scene = game.start, args, acks = 
   // between ticks) must not count that frame: it was drawn before the request (its toast is not on it).
   let presentFns = [], builtFns = [], unacked = false;
   const blocks = new Set(); // one token per unreleased engine.block(label)
+  // [R-9] step gates: { label, ready, wait, detail, held (s of frames closed), waiting (the event went out) }, copy-on-write
+  let gates = [];
+  const gatesReady = () => { const l = gates; for (let i = 0; i < l.length; i++) if (!l[i].ready()) return false; return true; };
+  const closedGates = () => gates.filter(g => !g.ready());
+  const gateLabels = () => closedGates().map(g => g.label).join(', ');
+  // after a frame: a gate closed for WAIT_S of frame time says so once (<label>.waiting), and <label>.ready when it opens
+  const GATE_WAIT_S = 0.5;
+  const gateFrame = (seconds, held) => {
+    const l = gates;
+    for (let i = 0; i < l.length; i++) {
+      const g = l[i];
+      if (held && !g.ready()) {
+        g.held += Math.max(seconds, 0);
+        if (!g.waiting && g.held >= GATE_WAIT_S - 1e-9) { g.waiting = true; events.emit(`${g.label}.waiting`, g.detail ? g.detail() : {}); engine.flushEvents(); }
+      } else if (g.held > 0 || g.waiting) {
+        const was = g.waiting; g.held = 0; g.waiting = false;
+        if (was) { events.emit(`${g.label}.ready`, {}); engine.flushEvents(); }
+      }
+    }
+  };
   const present = () => { unacked = false; time.frames++; const l = presentFns; for (let i = 0; i < l.length; i++) l[i](engine); };
   const drawn = () => time.frames + (acks === 'frames' && unacked ? 1 : 0); // presented frames once the pending ack lands
   const rendered = a => { unacked = true; const l = renderFns; for (let i = 0; i < l.length; i++) l[i](a); };
@@ -359,7 +379,7 @@ export function createEngine(game, { seed = 1, scene = game.start, args, acks = 
     get pending() { return outbox.length; },
   };
   const request = item => { queue.push(item); if (!inStep && !draining && !booting) drain(); };
-  const loop = createLoop({ hz: game.sim.hz, maxCatchUp: game.sim.maxCatchUp, maxFrame: game.sim.maxFrame, render: rendered, step(dt, stamp) {
+  const loop = createLoop({ hz: game.sim.hz, maxCatchUp: game.sim.maxCatchUp, maxFrame: game.sim.maxFrame, render: rendered, ready: gatesReady, gated: gateLabels, step(dt, stamp) {
     inStep = stepping = true; let failure = null;
     // N-4, M-69: the injected clock. A real stamp re-anchors it; a step without one is virtual, exactly base + n * 1000 / hz (no float drift).
     // A tape recorded with real stamps replays with a virtual wall from wall0, so wall-dependent state must not feed into results a tape checks.
@@ -471,7 +491,27 @@ export function createEngine(game, { seed = 1, scene = game.start, args, acks = 
     command: (type, data = {}) => rec ? recorded(o => o.push('command', type, checked(type, data)), o => issue(type, o ? copy(o[2]) : checked(type, data))) : issue(type, checked(type, data)),
     // #36: `pending` projects over queued requests (what the duplicate check sees); an unknown scene throws
     isOpen: (name, { pending = false } = {}) => { def(name); return pending ? projectedOpen(name) : isOpen(name); },
-    stepN: n => loop.stepN(n), advance: s => loop.advance(s), frame: (s, now) => loop.frame(s, now),
+    stepN: n => loop.stepN(n),
+    advance: s => { const n = loop.advance(s); if (gates.length) gateFrame(s, loop.held); return n; },
+    frame: (s, now) => { const n = loop.frame(s, now); if (gates.length) gateFrame(s, loop.held); return n; },
+    // [R-9] gate(label, ready, { wait, detail }) → release: no step runs while ready() is false. wait() → a promise that
+    // settles when it may have opened (for untilOpen); detail() → the <label>.waiting event's data.
+    gate(label, ready, { wait, detail } = {}) {
+      if (typeof label !== 'string' || !label) throw new Error('engine: gate label must be a non-empty string');
+      if (typeof ready !== 'function') throw new Error(`engine: gate '${label}' needs a ready() function`);
+      if (wait !== undefined && typeof wait !== 'function') throw new Error(`engine: gate '${label}' wait must be a function`);
+      if (detail !== undefined && typeof detail !== 'function') throw new Error(`engine: gate '${label}' detail must be a function`);
+      const g = { label, ready, wait, detail, held: 0, waiting: false };
+      gates = [...gates, g];
+      return () => { gates = gates.filter(x => x !== g); };
+    },
+    get gated() { return closedGates().map(g => g.label); },
+    async untilOpen() { // [R-9] resolves once every gate is open: awaits the closed gates' wait(), else yields a tick
+      for (let closed = closedGates(); closed.length; closed = closedGates()) {
+        const waits = closed.filter(g => g.wait).map(g => g.wait());
+        await (waits.length ? Promise.all(waits) : new Promise(r => setTimeout(r, 1)));
+      }
+    },
     onStep(fn) { stepFns = [...stepFns, fn]; return () => { stepFns = stepFns.filter(f => f !== fn); }; }, // N-4
     onRender(fn) { renderFns = [...renderFns, fn]; return () => { renderFns = renderFns.filter(f => f !== fn); }; },
     render(alpha) { rendered(alpha); },
