@@ -67,6 +67,8 @@ The split is the rule everything else follows ([L-3]):
 | React to contacts and sensors | — | events `contact`, `sensor` | [sim-world-physics: Events](specs/as-built/sim-world-physics.md#events) |
 | Filter which bodies collide | — | `spawn({ groups })` | [sim-world-physics: Collision groups](specs/as-built/sim-world-physics.md#collision-groups) |
 | Add a heightfield ground | `lion-hawk/sim` | `world.heightfield`, `heightfieldDesc` | [sim-world-physics: Heightfield](specs/as-built/sim-world-physics.md#heightfield) |
+| One ground entity whose heightfields come and go, or shift the World for an origin rebase | — | `world.ground`, `world.addHeightfield`, `world.removeHeightfield`, `world.shift` | [sim-world-physics: Heightfield](specs/as-built/sim-world-physics.md#heightfield) |
+| Hold the sim until something it needs is ready | — | `engine.gate`, `engine.gated`, `engine.untilOpen` | [core: Loop](specs/as-built/core.md#loop) |
 | Add wind, aero lift and drag, buoyancy or magnets | `lion-hawk/sim` | `createWind`, `createFields` | [Fields: setup and system](specs/as-built/sim-world-physics.md#fields-setup-and-system), [aero](specs/as-built/sim-world-physics.md#fields-aero), [buoyancy](specs/as-built/sim-world-physics.md#fields-buoyancy), [magnetism](specs/as-built/sim-world-physics.md#fields-magnetism) |
 
 ## Kits
@@ -78,6 +80,8 @@ A kit is optional and imported per game. `lion-hawk/kits/<kit>` is the sim half 
 | A drivable vehicle (simple raycast, or a Magic Formula tire model) | `lion-hawk/kits/vehicle` | `createVehicle` | [Vehicle kit: both backends](specs/as-built/defs-and-kits.md#vehicle-kit-both-backends), [tire backend](specs/as-built/defs-and-kits.md#vehicle-kit-tire-backend) |
 | Chunked terrain with a ground lookup | `lion-hawk/kits/terrain` | `createTerrain` | [defs-and-kits: Terrain kit](specs/as-built/defs-and-kits.md#terrain-kit) |
 | Draw the terrain | `lion-hawk/kits/terrain/view` | `createTerrainMesh` | [defs-and-kits: Terrain kit](specs/as-built/defs-and-kits.md#terrain-kit) |
+| Ground for a world too large for one grid, streamed in tiles | `lion-hawk/kits/terrain` | `createTiledTerrain` | [defs-and-kits: Tiled terrain kit](specs/as-built/defs-and-kits.md#tiled-terrain-kit) |
+| Write, read or load terrain tiles (bake, server, loader) | `lion-hawk/kits/terrain/tiles` | `encodeTile`, `decodeTile`, `createTileSource` | [defs-and-kits: Tiled terrain kit](specs/as-built/defs-and-kits.md#tiled-terrain-kit) |
 | Mud, dirt and snow that builds up and washes off; a wet layer that soaks in a wash and dries | `lion-hawk/kits/coverage` | `coverageKit` | [defs-and-kits: Coverage kit](specs/as-built/defs-and-kits.md#coverage-kit) |
 | Draw coverage on meshes | `lion-hawk/kits/coverage/view` | `coverageView` | [defs-and-kits: Coverage kit](specs/as-built/defs-and-kits.md#coverage-kit) |
 | Particles and tyre marks | `lion-hawk/kits/fx/view` | `createParticles`, `createMarks` | [defs-and-kits: Fx kit](specs/as-built/defs-and-kits.md#fx-kit) |

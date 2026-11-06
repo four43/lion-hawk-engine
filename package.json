@@ -11,6 +11,7 @@
     "./sim": "./src/index.sim.js",
     "./view": "./src/index.view.js",
     "./net": "./src/index.net.js",
+    "./kits/terrain/tiles": "./src/kits/terrain/tiles/index.js",
     "./kits/*/view": "./src/kits/*/view.js",
     "./kits/*": "./src/kits/*/sim.js",
     "./test": "./testing/index.js",

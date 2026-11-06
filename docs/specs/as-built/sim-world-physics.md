@@ -270,6 +270,11 @@ See the [glossary](_meta/glossary.md). In this spec, "owned free" means a functi
 - **B-165** The heightfield entity has a frozen `heightfield` field `{ nx, nz, cell, x0, z0 }`. Its one collider has part 'ground', the given material and density 0. The entity has no body and no xf. [src/sim/world/world.js:454-459; test/world-step.test.mjs:97] <!-- C-186 -->
 - **B-166** A heightfield counts in `stats.colliders` but not in `stats.bodies`. The World registers it like any entity, with a BODILESS record. [src/sim/world/world.js:458-459; src/sim/world/world.js:474-475] <!-- C-187 -->
 
+- **B-267** `world.ground({ material, groups, tags })` makes one bodiless entity with an empty `colliders` list. Its default group is `ground` when the World declares one. [src/sim/world/world.js:465; test/world-ground-tiles.test.mjs:29]
+- **B-268** `world.addHeightfield(e, desc)` adds a heightfield collider to a ground entity with the entity's material and groups, and returns the collider. It spends no entity id. [src/sim/world/world.js:481; test/world-ground-tiles.test.mjs:11]
+- **B-269** `world.removeHeightfield(e, collider)` removes that collider from the entity and from Rapier. A collider that is not the entity's throws. [src/sim/world/world.js:493; test/world-ground-tiles.test.mjs:11; test/world-ground-tiles.test.mjs:29]
+- **B-270** `world.shift(dx, dy, dz)` moves every body, the current and previous pose of every entity with a slot, and every collider without a body. Velocities stay, and no body wakes. [src/sim/world/world.js:504; test/world-ground-tiles.test.mjs:38]
+
 ### World inputs and stats
 - **B-200** `createWorld(engine, opts)` needs `engine.game`. The World takes `hz` from `engine.game.sim.hz`. The World takes the physics block from `engine.game.physics`, which defaults to an empty object. [src/sim/world/world.js:47-48] <!-- C-87 -->
 - **B-201** `world.stats` has the getters `entities`, `bodies`, `colliders`, `stepMs` and `stepMsTotal`. The two step values come from the physics timer. The two step values are 0 without physics or after dispose. [src/sim/world/world.js:474-477; test/world-step.test.mjs:155] <!-- C-189 -->

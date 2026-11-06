@@ -240,6 +240,28 @@ The glossary lacks these terms. The terms are specific to the engine sound.
 - **B-148** When `evict` is set, `update` disposes the geometry of LOD `k` for a chunk whose distance exceeds `evict[k]`. The geometry builds again when the camera returns. [src/kits/terrain/view.js:110; test/kits/terrain-view.test.mjs:121] <!-- C-148 -->
 - **B-149** `dispose()` frees every built geometry, empties the group of chunk meshes and removes the group from its parent. [src/kits/terrain/view.js:134-141; test/kits/terrain-view.test.mjs:152] <!-- C-149 -->
 
+### Tiled terrain kit
+- **B-347** `encodeTile` stores heights and water levels as offsets from `kMin` on the lattice `k · hStep`, with `hStep` from the manifest. `decodeTile` gives `(kMin + q) · hStep`, so a sample that two tiles share decodes to the same float in both. [src/kits/terrain/tiles/format.js:27; src/kits/terrain/tiles/format.js:81; test/kits/terrain-tiles-format.test.mjs:33]
+- **B-348** A tile whose range needs more than 65,534 steps stores u32 offsets. [src/kits/terrain/tiles/format.js:45; test/kits/terrain-tiles-format.test.mjs:46]
+- **B-349** `decodeTile` throws, naming the tile, for a wrong magic, a version other than 5, an `hStep` other than the manifest's, and other `cells` or `apron`. [src/kits/terrain/tiles/format.js:65-79; test/kits/terrain-tiles-format.test.mjs:54]
+- **B-350** The ring planner wants the 3 × 3 tiles round each body and every tile on its path to `p + v · lookahead`. Its must tiles are those within `margin` of a body. [src/kits/terrain/tiles/ring.js:49-57; test/kits/terrain-tiles-ring.test.mjs:20; test/kits/terrain-tiles-ring.test.mjs:33]
+- **B-351** The adds are the must tiles that are not present. The removes are the present tiles outside the 5 × 5 of every body. Both are sorted by tile key. [src/kits/terrain/tiles/ring.js:62-63; test/kits/terrain-tiles-ring.test.mjs:39; test/kits/terrain-tiles-ring.test.mjs:46]
+- **B-352** `plan` allocates nothing once warm. [src/kits/terrain/tiles/ring.js:42; test/kits/terrain-tiles-ring.test.mjs:64]
+- **B-353** A tile source gives `null` for a tile outside the world, a missing file and an HTTP 404. [src/kits/terrain/tiles/source.js:39; src/kits/terrain/tiles/source.js:47; test/kits/terrain-tiles-source.test.mjs:27; test/kits/terrain-tiles-source.test.mjs:50]
+- **B-354** A failed load retries after each `retry` delay. After the last try `load` rejects and `peek` returns the error. [src/kits/terrain/tiles/source.js:86; test/kits/terrain-tiles-source.test.mjs:53]
+- **B-355** Depths at or past `bakedDepths` come from `generate(d, i, j, parent)`. The parent is tile `(d − 1, ⌊i/2⌋, ⌊j/2⌋)`. [src/kits/terrain/tiles/source.js:75; test/kits/terrain-tiles-source.test.mjs:74]
+- **B-356** A source keeps the `cache` most recently used tiles. Only a source without `url` has `loadSync`. [src/kits/terrain/tiles/source.js:25; src/kits/terrain/tiles/source.js:102; test/kits/terrain-tiles-source.test.mjs:86]
+- **B-357** `createTiledTerrain` makes one ground entity. Each step it removes the planner's removes, then adds a heightfield with `fixInternalEdges` for each add, in tile-key order. [src/kits/terrain/tiles/terrain.js:112; src/kits/terrain/tiles/terrain.js:125; test/kits/terrain-tiled.test.mjs:46]
+- **B-358** The terrain gate `terrain` is closed while a must tile is not decoded. With `loadSync` the gate loads must tiles at once. [src/kits/terrain/tiles/terrain.js:86; src/kits/terrain/tiles/terrain.js:204; test/kits/terrain-tiled.test.mjs:101]
+- **B-359** With tiles that arrive late and at random, a run gives the same checksum and poses as a run with sync tiles. [test/kits/terrain-tiled.test.mjs:93]
+- **B-360** A tile that leaves the ring and comes back gives the same poses, bit for bit, as a run where it stayed. [test/kits/terrain-tiled.test.mjs:128]
+- **B-361** A must tile that failed for good keeps the gate closed and emits `terrain.error { key, message }` once. [src/kits/terrain/tiles/terrain.js:97; src/kits/terrain/tiles/terrain.js:104; test/kits/terrain-tiled.test.mjs:115]
+- **B-362** `heightAt` and `normalAt` use the Rapier cell split on the decoded tile, in world coordinates. `heightAt` is `null` where no tile is loaded and outside the world. [src/kits/terrain/tiles/terrain.js:158; src/kits/terrain/tiles/terrain.js:174; test/kits/terrain-tiled.test.mjs:24; test/kits/terrain-tiled.test.mjs:65]
+- **B-363** `materialAt` maps the nearest sample through `manifest.materials`. `waterAt` gives the nearest sample's water, `null` where dry, and the sea level outside the world. [src/kits/terrain/tiles/terrain.js:186; src/kits/terrain/tiles/terrain.js:188; test/kits/terrain-tiled.test.mjs:65]
+- **B-364** With `origin.follow`, the terrain shifts the World by whole tiles when that body is more than `every` metres from the origin. `toWorld` and `toSim` convert. [src/kits/terrain/tiles/terrain.js:149; test/kits/terrain-tiled.test.mjs:152]
+- **B-365** `createTiledTerrain` warns under 120 Hz, and throws for `origin.follow` in a net game, an unknown material and a depth past the world's. [src/kits/terrain/tiles/terrain.js:38; src/kits/terrain/tiles/terrain.js:40; test/kits/terrain-tiled.test.mjs:169]
+
+
 ### Vehicle kit: both backends
 - **B-150** Each wheel spec needs `at` (a point `[x, y, z]` or `{x, y, z}`) or a `socket` name, and `radius` > 0. Both backends share this check. [src/kits/vehicle/sim.js:66-71; src/kits/vehicle/sim.js:79; test/kits/vehicle.test.mjs:56] <!-- C-150 -->
 - **B-151** The kit reads a socket from `e.sockets[socket].p`. A wheel with neither `at` nor `socket`, or with an unknown socket, throws. [src/kits/vehicle/sim.js:67-68; test/kits/vehicle.test.mjs:56] <!-- C-151 -->

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Tiled ground for worlds too large for one grid, from the flight-sim port: `createTiledTerrain` in `lion-hawk/kits/terrain` streams a world's tiles under one ground entity, with colliders for the tiles within a margin of each body, kept to its 5 × 5, applied in tile-key order. Tiles arriving late and at random give the same run step for step, and a tile streamed out and back gives the same result bit for bit. Sampling (`heightAt`, `normalAt`, `materialAt`, `blendAt`, `waterAt`) is in world coordinates on Rapier's triangles; `origin: { follow }` rebases by whole tiles (offline only); it warns under 120 Hz. [W-3]–[W-9]
+- Tile format v5 and the tile source in `lion-hawk/kits/terrain/tiles`: heights on one world-wide lattice, so neighbouring tiles share their edges bit for bit; files from a folder (sync in Node) or a URL, `generate()` for depths past the bake, an LRU, retries with backoff, open sea outside the world. [W-1], [W-2]
+- The step gate: `engine.gate(label, ready, { wait, detail })` holds the sim (no step, the accumulator at zero) until `ready()`; `engine.gated`, `engine.untilOpen()`, `<label>.waiting` after half a second and `<label>.ready`. Headless `step` throws at a closed gate. [R-9]
+- `world.ground()`, `world.addHeightfield`, `world.removeHeightfield` (heightfields that come and go under one entity, spending no ids) and `world.shift(dx, dy, dz)` (an origin rebase). [W-4], [W-7]
+
 - The engine is open source under the MIT license: `LICENSE` at the root and `"license": "MIT"` in `package.json`. The README installs from the public `github:` URL instead of SSH.
 - **The engine needs Node 26 or later** (`engines` in `package.json`). The allocation budgets fail on Node 22 and 24, whose V8 counts more bytes for the same code. CI runs the suite with Chromium on Node 26 for pushes and pull requests.
 - A `ui.hold({ wall: true })` starts counting at the press instead of at the last step, so on slow frames it no longer fires up to a frame early. `engine.ui.press(id, at)` takes the press time in ms; the DOM UI, menu navigation and the page hook pass `driver.now()`, new on the driver. (#83)

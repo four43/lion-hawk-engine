@@ -57,8 +57,8 @@ Given 2.1, matching edges are what make seams safe, hence [W-1]'s world-wide lat
   the shift must be decided by sim state at a step boundary ([Gaffer: floating-point determinism]). Hence [W-7].
 - **Streaming.** Prefetch along the velocity, use hysteresis on unload radii, and keep separate load, prefetch and unload
   radii ([Tile streaming], [Open world in the browser]) (summary). Adding many colliders at once can spike the
-  broadphase: an Unreal report shows 85–90 ms frames during World Partition streaming ([Unreal broadphase spike]). Hence
-  `addsPerStep`.
+  broadphase: an Unreal report shows 85–90 ms frames during World Partition streaming ([Unreal broadphase spike]). Rapier
+  heightfields turned out cheap (3.1), and colliders exist only for must tiles, so there is no per-step budget.
 - **Tile formats.** Border samples shared between tiles (a buffer-extended grid) keep normals continuous across tile
   edges ([terrain-codec]) (summary); Cesium's heightmap-1.0 is deprecated in favour of quantized-mesh
   ([Cesium heightmap-1.0]).

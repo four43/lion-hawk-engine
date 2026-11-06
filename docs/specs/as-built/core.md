@@ -137,6 +137,14 @@ See the [glossary](_meta/glossary.md). Four more terms apply to this feature.
 - **B-29** `engine.onRender(fn)` adds a listener to a copy-on-write list. Listeners run in registration order. [src/core/engine.js:475; src/core/engine.js:162] <!-- C-33 -->
 - **B-30** Each render call marks that a frame has no ack yet. The next `present()` clears the mark. [src/core/engine.js:158-162] <!-- C-34 -->
 
+- **B-253** `createLoop` takes `ready()`. It checks `ready()` before each step. While `ready()` is false no step runs and the accumulator is set to zero. [src/core/loop.js:13; src/core/loop.js:26; test/loop.test.mjs:48]
+- **B-254** A frame that stops at a closed gate counts in `stats.gated`, not in `stats.clamped`. [src/core/loop.js:26-28; test/loop.test.mjs:48]
+- **B-255** `stepN` throws `engine: step gated by <labels>` at a closed gate. [src/core/loop.js:35; test/engine-gate.test.mjs:9]
+- **B-256** `engine.gate(label, ready, { wait, detail })` adds a step gate and returns its release. `engine.gated` lists the labels of the closed gates. [src/core/engine.js:499; src/core/engine.js:508; test/engine-gate.test.mjs:9]
+- **B-257** `engine.untilOpen()` awaits the `wait()` promises of the closed gates until every gate is open. It rejects when a `wait()` rejects. [src/core/engine.js:509; test/engine-gate.test.mjs:23; test/kits/terrain-tiled.test.mjs:115]
+- **B-258** After 0.5 s of frames at a closed gate, the engine emits `<label>.waiting` once, with `detail()` as its data. When the gate opens again it emits `<label>.ready`. [src/core/engine.js:167-168; test/engine-gate.test.mjs:36]
+- **B-259** The step count and the checksum do not depend on how long a gate was closed. [test/engine-gate.test.mjs:49]
+
 ### Step pipeline
 - **B-31** Each step first sets `time.wall`. If `acks` is `'steps'`, the step then calls `present()`. Then the step runs the `input.apply` stage. [src/core/engine.js:361-368] <!-- C-36 -->
 - **B-32** If no open overlay pauses, the step runs the `pre`, `physics.world` and `post` stages in that order. [src/core/engine.js:369-371] <!-- C-37 -->
