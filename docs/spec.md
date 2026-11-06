@@ -9,7 +9,7 @@ Amended 2026-10-26: §5.6 Audio, [H-1]–[H-7] (buses, voices, cues, contact sou
 Amended 2026-10-26: [H-6] clarification (powertrain `blip`, `bite`, turbo clutch capacity). Built in 0.14.1. [M-11] clarification (wet coverage, mud and wet gloss, matted fur). Built in 0.15.0.
 Amended 2026-10-26: debug panels, §7.3 [D-8]–[D-12], with clarifications under [D-1], [D-3] and [D-7]. Built in 0.16.0.
 Amended 2026-11-01: distance level of detail, §6.4 [A-12]–[A-18], and the `LOD_FADE` feature under [M-11] (from Rally R19). Built in 0.17.0.
-Amended 2026-11-06: tiled ground, §3.8 [W-1]–[W-9], and the step gate [R-9] (from the flight-sim port). Built on `feat/tiled-ground`, unreleased; [W-8]'s flight-sim producer is not built yet.
+Amended 2026-11-06: tiled ground, §3.8 [W-1]–[W-9], and the step gate [R-9] (from the flight-sim port). Built on `feat/tiled-ground`, unreleased; [W-8]'s producer is flight-sim's `tools/export-v5.mjs` until the port.
 
 Lion Hawk is an opinionated 3D web physics engine for browser games.
 
@@ -295,8 +295,12 @@ and sampling; (2) a tiled terrain view; (3) water, waves and shore; (4) the port
   `toSim(p, out)` convert, and sampling ([W-5]) takes world coordinates.
   - `follow` with `defineGame({ net })` is an error: peers spread over a world cannot share one moving origin, and the
     host replicates positions in the frame the sim holds them in.
-- **[W-8] Producer.** flight-sim's bake writes v5 with this module (a dependency on the engine at a tag). A fixture
-  world of 4 × 4 physics tiles from it is checked in under `test/fixtures/` for the tests.
+- **[W-8] Producer.** flight-sim writes v5 with this module. Built so far as flight-sim's `tools/export-v5.mjs`: it runs the
+  bake's own tile builder over a baked world and encodes with `encodeTile`, then checks every neighbour pair it wrote
+  (0 of 29,260 shared samples differ over a 4 × 4 region). The bake writing v5 itself, with the engine as a dependency
+  at a tag, comes with the port (part 4). A fixture of 2 × 2 real depth-6 tiles from it (324 KB: mountains with 3 km of
+  relief and a fjord) is checked in under `test/kits/fixtures/flightsim-v5/`; the synthetic worlds in the other tests
+  come from `test/kits/fixtures/tileWorld.js`.
 - **[W-9] Step rate.** A game on tiled ground runs at `hz ≥ 120` or the kit warns at creation: at 60 Hz a 0.35 m wheel
   at 25 m/s tunnelled through a heightfield in 4 of 112 runs, at 120 Hz in none (seams were not the cause; a single
   field did the same).
