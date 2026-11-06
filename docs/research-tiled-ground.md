@@ -63,6 +63,29 @@ Given 2.1, matching edges are what make seams safe, hence [W-1]'s world-wide lat
   edges ([terrain-codec]) (summary); Cesium's heightmap-1.0 is deprecated in favour of quantized-mesh
   ([Cesium heightmap-1.0]).
 
+### 3.1 What other engines do
+
+| | Physics colliders | Seams | Far from the origin |
+| --- | --- | --- | --- |
+| **Unreal** (Landscape, World Partition) | A heightfield, streamed in parts with World Partition; collision may be coarser than rendering ("for example, 0.5x render resolution"); a physical material per position from the dominant layer ([Unreal Landscape]) | Components share edge vertices | Doubles (Large World Coordinates) since UE5; the older origin rebasing was reported not to work in multiplayer ([Unreal rebasing]) (summary) |
+| **Unity** Terrain | A terrain collider per tile | 2ⁿ+1 samples a side and identical edge rows; `SetNeighbors` links LODs only, so games copy neighbours' edges ([Unity seams], [Unity stitching]) (summary) | A floating origin, by hand |
+| **Godot** Terrain3D | "Dynamic" collision: shapes of `collision_shape_size` (16) within `collision_radius` (64) of `collision_target`, moved when the target has gone far enough ([Terrain3D API]) | One map, no seams | — |
+| **X-Plane** | Each tile carries a raw elevation raster (DEM) beside the render mesh; heights and object placement read it ([X-Plane DSF]) (summary) | Per 1° tile | — |
+
+Lion Hawk's ring matches Unreal's and Terrain3D's model (heightfields streamed round the action, coarser than the
+render), centred on every interest body rather than one target. v5's lattice gives Unity's identical-edge rule by
+construction. Streaming a collider out and back is where Unreal shipped bugs ([Unreal collision lost]), hence [W-4]'s
+"same tile" requirement.
+
+**Surface materials.** Unreal sets the material per position; rapier.js 0.21 cannot (its `PhysicsHooks` only filter
+pairs and a manifold's `friction()` is read-only; Rust Rapier's `modify_solver_contacts` sets friction per manifold
+([Rapier physics hooks])). Lion Hawk games already route surface feel around contact friction: rally's ground collider is
+one neutral `rally-ground` material, and its raycast wheels read `blendAt` for the tyre model and a surface drag.
+
+**Collider cost.** Adding one 129² heightfield to a Rapier 0.21 world with nine tiles and 40 bodies: 0.019 ms median
+(0.12 ms worst of 30); removing one 0.002 ms; the next step 0.075 ms against 0.069 ms. Terrain3D reports ~145 ms per
+region for its own collision generation (summary), so Rapier heightfields are not the bottleneck.
+
 ## 4. Choices
 
 | Question | Chosen | Instead of | Why |
@@ -72,6 +95,8 @@ Given 2.1, matching edges are what make seams safe, hence [W-1]'s world-wide lat
 | Format owner | The engine | Each game's bake | The engine promises sampling equals colliders; it must own the decoder |
 | Determinism | Strict: ring from sim state, changes in key order, the step gated on must tiles | Relaxed in the browser | Tiles are baked, so content is a function of the key; only arrival time varies, and the gate hides it |
 | Origin | Fixed by default; `follow` opt-in, offline only | Always fixed; per-peer regions | 8 mm at 65 km is too coarse for a wheel in single-player; spread-out peers can't share a moving origin |
+| Collision depth | One per game, any depth the source makes (baked or generated) | Fixed at depth 6; a depth per body | Aircraft want coarse, cars about 1 m; per body needs collision groups between depths, deferred |
+| Contact material | One neutral ground material; surfaces via `materialAt`/`blendAt` | The tile's most common material; per-body friction scaling | It is how rally works; rapier.js can't vary friction within a collider |
 
 ## Sources
 
@@ -88,3 +113,11 @@ Given 2.1, matching edges are what make seams safe, hence [W-1]'s world-wide lat
 - [Unreal broadphase spike]: https://forums.unrealengine.com/t/large-frame-spike-caused-by-chaos-physics-broadphase-rebuild-during-world-partition-streaming/2705818
 - [terrain-codec]: https://github.com/reearth/terrain-codec
 - [Cesium heightmap-1.0]: https://www.github.com/CesiumGS/cesium/wiki/heightmap-1.0-terrain-format
+- [Unreal Landscape]: https://dev.epicgames.com/documentation/en-us/unreal-engine/landscape-overview
+- [Unreal rebasing]: https://forums.unrealengine.com/t/origin-rebasing-in-ue5/231173
+- [Unreal collision lost]: https://forums.unrealengine.com/t/landscape-components-intermittently-loading-with-no-collision-in-packaged-build/1292937
+- [Unity seams]: https://discussions.unity.com/t/yet-another-terrain-seams-question/7306
+- [Unity stitching]: https://bugnet.io/blog/fix-unity-terrain-holes-appearing-at-chunk-boundaries
+- [Terrain3D API]: https://terrain3d.readthedocs.io/en/latest/api/class_terrain3d.html
+- [X-Plane DSF]: https://developer.x-plane.com/article/dsf-usage-in-x-plane/
+- [Rapier physics hooks]: https://docs.rs/crate/rapier3d/0.36.1/source/src/pipeline/physics_hooks.rs
