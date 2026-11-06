@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRing } from '../../src/kits/terrain/tiles/ring.js';
 import { scanSource } from '../../testing/purity.js';
+import { allocRate } from '../helpers/alloc.mjs';
 
 // a 10 km world (half 5,000) of 1 km tiles: n = 10, tile (i, j) covers x in [-5000 + 1000 i, …), key = i·n + j
 const ring = (o = {}) => createRing({ half: 5000, tileSize: 1000, lookahead: 2, margin: 64, ...o });
@@ -20,7 +21,7 @@ test('a resting body in the middle of a tile wants the 3 × 3 round it and must 
   const o = plan(ring(), [{ x: 500, z: 500 }]); // tile (5, 5)
   assert.deepEqual(o.wanted, block(4, 4, 6, 6));
   assert.deepEqual(o.must, [keyOf(5, 5)]);
-  assert.deepEqual(o.adds, o.wanted);
+  assert.deepEqual(o.adds, o.must, 'colliders only for must tiles: the rest is prefetch');
   assert.deepEqual(o.removes, []);
 });
 
@@ -35,22 +36,23 @@ test('a fast body wants every tile along its lookahead path, beyond the 3 × 3',
   assert.ok(!o.wanted.includes(keyOf(9, 5)));
 });
 
-test('present tiles leave only outside every body’s 5 × 5 (hysteresis), adds skip what is present', () => {
+test('present tiles leave only outside every body’s 5 × 5 (hysteresis), adds are must tiles not present', () => {
   const present = [keyOf(0, 0), keyOf(2, 5), keyOf(3, 5), keyOf(4, 5)]; // sorted, as the terrain keeps it
   const o = plan(ring(), [{ x: 500, z: 500 }], present);
   assert.deepEqual(o.removes, [keyOf(0, 0), keyOf(2, 5)]); // (3, 5) is 2 tiles away: kept
-  assert.ok(!o.adds.includes(keyOf(4, 5)));
+  assert.deepEqual(o.adds, [keyOf(5, 5)]);
 });
 
 test('a body going back and forth across a tile edge adds and removes nothing after the first plan', () => {
   const r = ring(), first = plan(r, [{ x: 999, z: 500 }]);
   let present = first.adds;
+  assert.deepEqual(present, [keyOf(5, 5), keyOf(6, 5)], 'within the margin of x = 1000: both sides');
   for (const x of [1001, 999, 1001, 999]) {
     const o = plan(r, [{ x, z: 500 }], present);
     assert.deepEqual(o.removes, [], `removes at x ${x}`);
     present = [...present, ...o.adds].sort((a, b) => a - b);
   }
-  assert.ok(present.length <= 12, `${present.length} tiles after the dance`);
+  assert.deepEqual(present, [keyOf(5, 5), keyOf(6, 5)], 'nothing more after the dance');
 });
 
 test('two bodies share tiles: each key once, sorted; tiles outside the world are never wanted', () => {
@@ -59,17 +61,13 @@ test('two bodies share tiles: each key once, sorted; tiles outside the world are
   assert.deepEqual(o.must, [keyOf(0, 0)]);
 });
 
-test('same inputs give the same outputs, and plan allocates nothing once warm', () => {
-  const r = ring(), bodies = Float64Array.from([500, 500, 30, 0, -2000, 1500, 0, -40]), present = new Int32Array(0);
-  const a = r.plan(bodies, 2, present, 0), snap = [list(a.wanted, a.nWanted), list(a.must, a.nMust)];
-  const b = r.plan(bodies, 2, present, 0);
+test('same inputs give the same outputs, and plan allocates nothing once warm (R-8)', async () => {
+  const r = ring(), bodies = Float64Array.from([500, 500, 30, 0, -2000, 1500, 0, -40]), present = Int32Array.from([keyOf(0, 0)]);
+  const a = r.plan(bodies, 2, present, 1), snap = [list(a.wanted, a.nWanted), list(a.must, a.nMust)];
+  const b = r.plan(bodies, 2, present, 1);
   assert.deepEqual([list(b.wanted, b.nWanted), list(b.must, b.nMust)], snap);
-  for (let k = 0; k < 1000; k++) r.plan(bodies, 2, present, 0); // warm
-  global.gc?.();
-  const before = process.memoryUsage().heapUsed;
-  for (let k = 0; k < 20000; k++) r.plan(bodies, 2, present, 0);
-  const grew = process.memoryUsage().heapUsed - before;
-  assert.ok(grew < 512 * 1024, `heap grew ${grew} bytes over 20,000 plans`);
+  const { perCall, top } = await allocRate(() => r.plan(bodies, 2, present, 1), 4000, { warm: 20000, top: 3, within: 'tiles/ring.js' });
+  assert.ok(perCall < 8, `plan allocates ${perCall} bytes a call:\n${top.join('\n')}`);
 });
 
 test('the planner is sim-pure (L-3)', () => {

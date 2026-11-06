@@ -1,7 +1,8 @@
 // [W-3] The ring planner (sim-pure): from the interest bodies' world positions and velocities, which physics tiles are
-// wanted (the 3 × 3 round each body's tile plus every tile along p → p + v·lookahead), which a step must have (those
-// within `margin` of a body), and, against the present set, the adds and the removes (present tiles outside every body's
-// 5 × 5: the 3 × 3 / 5 × 5 gap is the hysteresis). Keys are i·n + j, n tiles a side from (−half, −half); every list is
+// wanted (the 3 × 3 round each body's tile plus every tile along p → p + v·lookahead: prefetched, no collider), which a
+// step must have (those within `margin` of a body: they get colliders), and, against the present set, the adds (must
+// tiles not present) and the removes (present tiles outside every body's 5 × 5: the gap is the hysteresis). Colliders
+// therefore follow sim state alone, never when a fetch finished. Keys are i·n + j, n tiles a side from (−half, −half); every list is
 // sorted by key, so applying it gives one insertion and removal order on every machine. Tiles outside the world are
 // never listed. Buffers are reused ([R-8]); they grow (once) only when more bodies arrive.
 //
@@ -39,14 +40,14 @@ export function createRing({ half, tileSize, lookahead = 2, margin = 64 }) {
   const has = (a, len, v) => { let lo = 0, hi = len - 1; while (lo <= hi) { const m = (lo + hi) >> 1; if (a[m] === v) return true; if (a[m] < v) lo = m + 1; else hi = m - 1; } return false; };
 
   function plan(bodies, count, present, nPresent) {
-    grow('wanted', count * (9 + PATH_MAX)); grow('must', count * 4); grow('adds', count * (9 + PATH_MAX)); grow('removes', nPresent);
+    grow('wanted', count * (9 + PATH_MAX)); grow('must', count * 4); grow('adds', count * 4); grow('removes', nPresent);
     nw = 0; nm = 0;
     for (let b = 0; b < count; b++) {
       const x = bodies[b * 4], z = bodies[b * 4 + 1], vx = bodies[b * 4 + 2], vz = bodies[b * 4 + 3];
       const i = ti(x), j = ti(z);
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) pushW(i + di, j + dj);
       // the lookahead path, sampled every half tile
-      const ax = vx * lookahead, az = vz * lookahead, len = Math.hypot(ax, az);
+      const ax = vx * lookahead, az = vz * lookahead, len = Math.sqrt(ax * ax + az * az);
       if (len > 0) { const steps = Math.min(PATH_MAX, Math.ceil(len / (tileSize / 2))); for (let s = 1; s <= steps; s++) pushW(ti(x + (ax * s) / steps), ti(z + (az * s) / steps)); }
       // must: its own tile and any neighbour whose square is within the margin
       const fx = x - (x0 + i * tileSize), fz = z - (x0 + j * tileSize);
@@ -58,7 +59,7 @@ export function createRing({ half, tileSize, lookahead = 2, margin = 64 }) {
     out.nWanted = nw = sortUnique(out.wanted, nw);
     out.nMust = sortUnique(out.must, nm);
     let na = 0, nr = 0;
-    for (let k = 0; k < nw; k++) if (!has(present, nPresent, out.wanted[k])) out.adds[na++] = out.wanted[k];
+    for (let k = 0; k < out.nMust; k++) if (!has(present, nPresent, out.must[k])) out.adds[na++] = out.must[k];
     for (let k = 0; k < nPresent; k++) if (!near(bodies, count, present[k], 2)) out.removes[nr++] = present[k];
     out.nAdds = na; out.nRemoves = nr;
     return out;
