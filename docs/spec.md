@@ -9,6 +9,7 @@ Amended 2026-10-26: §5.6 Audio, [H-1]–[H-7] (buses, voices, cues, contact sou
 Amended 2026-10-26: [H-6] clarification (powertrain `blip`, `bite`, turbo clutch capacity). Built in 0.14.1. [M-11] clarification (wet coverage, mud and wet gloss, matted fur). Built in 0.15.0.
 Amended 2026-10-26: debug panels, §7.3 [D-8]–[D-12], with clarifications under [D-1], [D-3] and [D-7]. Built in 0.16.0.
 Amended 2026-11-01: distance level of detail, §6.4 [A-12]–[A-18], and the `LOD_FADE` feature under [M-11] (from Rally R19). Built in 0.17.0.
+Amended 2026-11-06: tiled ground, §3.8 [W-1]–[W-9], and the step gate [R-9] (draft; from the flight-sim port).
 
 Lion Hawk is an opinionated 3D web physics engine for browser games.
 
@@ -204,6 +205,80 @@ Every block is optional.
   - **Buoyancy** (`buoyancy: { fluids: [{ material = 'water', level: y | (x, z, t) => y, surfaceVel?, damping = 1 }] }`): the submerged volume and its centre are `∮ min(y - h, 0) n_y dA` and its moments over the panels (exact for boxes), the force `ρ g V` up at the centre, heave damped by `damping ρ V (v_y - surfaceVel)`.
   - **Magnetism** (`magnet: { radius = 3, gain = 1, rMin = 0.1, maxForce = 1e5 }`): each collider whose material has `magnet.strength` acts on the colliders with magnet data within `radius` (from the World's entities, not a Rapier query): ferrous ones by `gain S f / r⁴` toward it, magnets by the dipole–dipole force with moments along each collider's `+y`; `r` is clamped to `rMin`, the force capped at `maxForce`, and the reaction applied to the magnet.
 
+### 3.8 Tiled ground (draft 2026-11-06)
+
+From the flight-sim port: its baked worlds are 131 km across, too large for [M-10]'s one in-memory heightfield, and are
+served as quadtree tiles. These requirements are the first of four parts: (1) this one, the sim half: tiles, colliders
+and sampling; (2) a tiled terrain view; (3) water, waves and shore; (4) the port itself. Measurements and sources are in
+[research-tiled-ground.md](research-tiled-ground.md). `createTerrain` stays as it is for maps that fit in one grid.
+
+- **[W-1] Tile format v5** (`lion-hawk/kits/terrain/tiles`: `encodeTile`, `decodeTile`, pure, Node and browser). The
+  engine owns the format; a game's bake writes it. v5 is flight-sim's v4 (`bake_hd/hd-format.js`: 133² samples per tile,
+  a 2-sample apron round 129² own samples; height, water, splat pair, material, coast, phase, slope) with one change:
+  **heights and water levels quantise to one world-wide lattice.** The world's manifest gives `hStep` (default 0.01 m).
+  A tile stores `kMin` (Int32) and each sample as an offset `q` (Uint16, or Uint32 when the tile's range needs more than
+  65,534 steps: header flag bit 1), and decodes `h = (kMin + q) · hStep` in float64, then to Float32. Equal lattice
+  integers give equal floats, so **a sample two tiles share decodes bit-identically in both** (v4 quantises per tile:
+  neighbours disagree on 97.6% of shared-edge samples, by up to 5.2 cm). Water's "none" stays a sentinel offset.
+  - The decoder refuses, naming the tile: a wrong magic, a version other than 5, a `hStep` other than the manifest's.
+    There is no fallback to v4.
+  - The manifest (`world.json`) also gives `half` (the world's half-extent, m), `physicsDepth` (flight-sim: 6, i.e.
+    2,048 m tiles of 16 m cells), the sea level, and `materials`: tile material index → registry id. An id the
+    registry lacks is an error at `createTiledTerrain`.
+- **[W-2] Tile source** (`createTileSource({ dir | url, manifest, cache = 96 })`): `load(d, i, j) → Promise<tile | null>`
+  and `peek(d, i, j) → tile | null | undefined` (undefined: not loaded yet). `null` is a tile outside the baked world. A
+  `dir` source (Node) also has `loadSync`. An LRU of decoded tiles keyed `d/i/j`. The only part of the kit that does I/O.
+  - Failed fetches retry with backoff (0.25, 0.5, 1, 2 s); after the fourth failure `peek` returns the error and the
+    terrain emits `terrain.error { key, message }` ([W-6]).
+- **[W-3] Ring planner** (pure, sim). Given the interest bodies' world positions and velocities in entity id order,
+  and the current collider set, it returns:
+  - **wanted**: per body, the 3 × 3 physics-depth tiles round its tile, plus the tile under `p + v · lookahead`
+    (default 2 s);
+  - **must**: the tiles within `margin` (default 64 m) of each body;
+  - **adds** (wanted, not present) and **removes** (present, outside every body's 5 × 5), both sorted by tile key
+    `(i, j)`. The 3 × 3 / 5 × 5 gap is the hysteresis: a body moving back and forth across a tile edge adds and removes
+    nothing.
+  - Same inputs, same outputs, on every peer. It reuses its buffers ([R-8]).
+  - Interest bodies are the World's dynamic entities, in id order, filtered by an optional `interest(e) → bool`
+    (flight-sim: the aircraft and its detached parts).
+- **[W-4] `createTiledTerrain(world, { source, manifest, interest?, lookahead = 2, margin = 64, addsPerStep = 2,
+  origin?, groups? })`** (`lion-hawk/kits/terrain`; `groups` as `createTerrain`'s), a system in `systems.pre` each step:
+  1. Plans the ring ([W-3]) and asks the source to load the wanted tiles not yet in (must first, then nearest; never
+     waits). A source with `loadSync` loads must tiles at once, so a headless run on a `dir` source never gates; the
+     step gate ([R-9]) holds the step while a must tile is still loading.
+  2. Applies the removes, then up to `addsPerStep` adds, each a `world.heightfield` over the tile's 129² own samples
+     with `fixInternalEdges: true` (Rapier's internal-edge bounces reach 4–7 m/s without it). Must tiles are added
+     whatever the budget. Changes apply in tile-key order, as Rapier's determinism needs one insertion and removal order
+     on every machine.
+  3. Rebases the origin when it should ([W-7]).
+  - The collider material is the tile's most common material; per-point surfaces come from `materialAt` ([M-10]).
+  - Steady state (no ring change) allocates nothing ([R-8]); a tile's decode and collider build are counted outside
+    the per-step budget ([T-13]).
+- **[W-5] Sampling.** `heightAt`, `normalAt`, `materialAt`, `blendAt` as `createTerrain`'s, plus `waterAt(x, z) → level
+  | null`, in world coordinates. They read the decoded tile under `(x, z)` at physics depth with Rapier's
+  `(ix+1, iz)–(ix, iz+1)` split, so they agree with ray casts on both sides of a seam. Where no tile is loaded they return
+  `null` (createTerrain never does). Outside the baked world `heightAt` is null and `waterAt` is the sea level, as
+  open sea ([W-6]). `waterAt` can be a buoyancy fluid's `level` ([M-17]).
+- **[W-6] Errors and events.** `terrain.waiting { tiles }` after the step gate ([R-9]) has been closed 500 ms,
+  `terrain.ready` when it opens again, `terrain.error { key, message }` on a tile that failed for good (the gate stays
+  closed: a body never falls through a missing tile). Outside the world there is no collider: the game's water handles
+  it.
+- **[W-7] Origin.** Rapier is float32: 65 km out, positions step about 8 mm. By default the sim frame is the world frame
+  and never moves. `origin: { follow: entity }` makes the World rebase whenever that body is more than one physics tile
+  from the origin: at a step boundary, after the ring changes, every body, collider and joint anchor shifts by a whole
+  number of tiles, so tile collider translations stay exact. The trigger is sim state, so a replay rebases on the same
+  step. Entity transforms and the view are in the sim frame; `terrain.origin` (world m), `toWorld(p, out)` and
+  `toSim(p, out)` convert, and sampling ([W-5]) takes world coordinates. The checksum includes the origin.
+  - `follow` with `defineGame({ net })` is an error: peers spread over a world cannot share one moving origin, and the
+    host replicates positions in the frame the sim holds them in.
+- **[W-8] Producer.** flight-sim's bake writes v5 with this module (a dependency on the engine at a tag). A fixture
+  world of 4 × 4 physics tiles from it is checked in under `test/fixtures/` for the tests.
+- **[W-9] Step rate.** A game on tiled ground runs at `hz ≥ 120` or the kit warns at creation: at 60 Hz a 0.35 m wheel
+  at 25 m/s tunnelled through a heightfield in 4 of 112 runs, at 120 Hz in none (seams were not the cause; a single
+  field did the same).
+- *Not in this part:* the terrain view (part 2), water surfaces, waves and shore (part 3), building and other non-ground
+  colliders (part 4), per-peer origins for spread-out multiplayer.
+
 ---
 
 ## 4. Netcode
@@ -318,6 +393,12 @@ A peer is a page; a player is a person. A peer carries one or more players, one 
 - **[R-7] Manual mode.** `driver.manual(true)` (`window.engine.manual(true)` in a page; `?lh-test` sets it) stops automatic stepping; the engine itself has no manual switch. `stepN(n)`, `advance(sec)` and `render(alpha)` then drive the engine by hand. Headless runs are always manual. `driver.manual('all')` (also `?lh-test=render`, [D-1]) additionally stops automatic rendering: the tick updates devices only (no step, no render, so no frame ack), and tests call `render()` themselves.
 - **[R-8] No allocation.** Nothing is allocated per step or per frame in engine code. Enforced by [T-13].
   - *Clarification (built, H-5):* a DSP's parameter message is posted once per frame; the structured clone that `postMessage` makes is the browser's, not engine code's.
+- **[R-9] Step gate (draft 2026-11-06).** `engine.gate(label, ready) → release`: before each step the loop calls every
+  gate's `ready()`; if one is false, no step runs this frame and the accumulator is held at zero, as in a hidden tab
+  ([R-5]). Sim time does not advance while gated, so the step count, the tape and the checksum are as if the wait never
+  happened; only wall time passes. `engine.gated` lists the closed gates' labels. Headless, `stepN` on a closed gate
+  throws, naming the gates, and `await engine.untilOpen()` resolves when all are open. Tiled ground ([W-4]) gates on its
+  must tiles.
 
 ### 5.2 Scenes
 
