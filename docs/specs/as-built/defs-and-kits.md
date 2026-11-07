@@ -261,6 +261,20 @@ The glossary lacks these terms. The terms are specific to the engine sound.
 - **B-364** With `origin.follow`, the terrain shifts the World by whole tiles when that body is more than `every` metres from the origin. `toWorld` and `toSim` convert. [src/kits/terrain/tiles/terrain.js:149; test/kits/terrain-tiled.test.mjs:152]
 - **B-365** `createTiledTerrain` warns under 120 Hz, and throws for `origin.follow` in a net game, an unknown material and a depth past the world's. [src/kits/terrain/tiles/terrain.js:38; src/kits/terrain/tiles/terrain.js:40; test/kits/terrain-tiled.test.mjs:169]
 
+### Tiled terrain view
+- **B-373** Every tile draws as 2 × 2 nodes of `cells / 2` cells from `(−half, −half)`, so the children of node `(d, ni, nj)` are the nodes of tile `(d + 1, ni, nj)`. [src/kits/terrain/tiles/select.js:15; test/kits/terrain-tiles-view.test.mjs:31]
+- **B-374** A node refines only when all four children are ready. The drawn nodes cover the world exactly once. [src/kits/terrain/tiles/select.js:49; test/kits/terrain-tiles-view.test.mjs:39]
+- **B-375** Each depth's SSE grows with the camera's speed across the view direction, not along it. A node outside the frustum is not drawn. [src/kits/terrain/tiles/select.js:34; test/kits/terrain-tiles-view.test.mjs:59]
+- **B-376** The slot LRU evicts the least recently used slot and never one stamped with the current frame. When every slot is pinned, `alloc` returns −1 and the tile is asked for again after one second. [src/kits/terrain/tiles/view.js:35; src/kits/terrain/tiles/view.js:339; test/kits/terrain-tiles-view.test.mjs:72]
+- **B-377** Each frame the view touches every drawn tile and its ancestors, so none of them loses its slot. [src/kits/terrain/tiles/view.js:383; test/kits/terrain-tiles-view.test.mjs:113]
+- **B-378** The node grid is `(cells / 2 + 1)²` vertices plus a skirt ring of the four edges. The skirt drops by two cells. The water draws the grid without the skirt. [src/kits/terrain/tiles/view.js:59; src/kits/terrain/tiles/view.js:127; test/kits/terrain-tiles-view.test.mjs:81]
+- **B-379** Vertices morph toward the parent grid and its heights over the last 30 % of a node's band, two levels deep. In WebGL, views across several depths show no holes. [src/kits/terrain/tiles/view.js:118; test/kits/terrain-tiles-view-e2e.test.mjs:35; test/kits/terrain-tiles-view-e2e.test.mjs:44]
+- **B-380** `sample(x, z)` reads the finest resident tile: the height bilinear, and the water, splat and material at the nearest sample, with the material mapped through `manifest.materials`. [src/kits/terrain/tiles/view.js:421; test/kits/terrain-tiles-view.test.mjs:89]
+- **B-381** A failed tile is asked for again after `retryMs`, from a later frame. Its parent keeps drawing meanwhile. A `null` tile is never drawn. [src/kits/terrain/tiles/view.js:334; src/kits/terrain/tiles/view.js:355; test/kits/terrain-tiles-view.test.mjs:113]
+- **B-382** Without a tile source, or with `cells` under 8, `createTiledTerrainView` throws. [src/kits/terrain/tiles/view.js:272; test/kits/terrain-tiles-view.test.mjs:130]
+- **B-383** `loadMaterialLibrary` resolves with the mean colours. Its `ready` resolves when the layer PNGs are decoded and turns textures on. [src/kits/terrain/tiles/library.js:62; src/kits/terrain/tiles/library.js:89]
+- **B-384** The water fragment is discarded where all four samples round it are dry or the water is not above the ground. A dry sample takes the highest wet level of the four. [src/kits/terrain/tiles/view.js:197; src/kits/terrain/tiles/view.js:253; test/kits/terrain-tiles-view-e2e.test.mjs:35]
+
 
 ### Vehicle kit: both backends
 - **B-150** Each wheel spec needs `at` (a point `[x, y, z]` or `{x, y, z}`) or a `socket` name, and `radius` > 0. Both backends share this check. [src/kits/vehicle/sim.js:66-71; src/kits/vehicle/sim.js:79; test/kits/vehicle.test.mjs:56] <!-- C-150 -->

@@ -10,6 +10,7 @@ Amended 2026-10-26: [H-6] clarification (powertrain `blip`, `bite`, turbo clutch
 Amended 2026-10-26: debug panels, §7.3 [D-8]–[D-12], with clarifications under [D-1], [D-3] and [D-7]. Built in 0.16.0.
 Amended 2026-11-01: distance level of detail, §6.4 [A-12]–[A-18], and the `LOD_FADE` feature under [M-11] (from Rally R19). Built in 0.17.0.
 Amended 2026-11-06: tiled ground, §3.8 [W-1]–[W-9], and the step gate [R-9] (from the flight-sim port). Built on `feat/tiled-ground`, unreleased; [W-8]'s producer is flight-sim's `tools/export-v5.mjs` until the port.
+Amended 2026-11-07: tiled terrain view, §3.9 [V-1]–[V-5] (part 2 of the flight-sim port). Built on `feat/tiled-terrain-view`, unreleased; its first user is flight-sim's world-gen UI (the Game view).
 
 Lion Hawk is an opinionated 3D web physics engine for browser games.
 
@@ -308,6 +309,39 @@ and sampling; (2) a tiled terrain view; (3) water, waves and shore; (4) the port
   colliders (part 4), per-peer origins for spread-out multiplayer, a depth per body (a plane coarse and a car fine in
   one game, which needs collision groups so overlapping depths never double up), and per-point contact friction (needs
   `modifySolverContacts` in rapier.js; Rust Rapier has it, per manifold).
+
+
+### 3.9 Tiled terrain view (built 2026-11-07, unreleased)
+
+Part 2 of the flight-sim port (§3.8): the view of a tiled world, ported from flight-sim's viewer (`world_hd/`) and made
+general over the world's grid. Its first user is flight-sim's world-gen UI, whose Game view draws a preview of the world
+it is generating through it, so the preview looks like the game.
+
+- **[V-1] `createTiledTerrainView({ source, manifest?, renderer, library?, layers = 256, sse = 3.5, maxDepth, inFlight
+  = 6, ex = 1, water = true, envMap, targetMs, thermal = true, retryMs = 8000 })`** (`lion-hawk/kits/terrain/tiles/view`)
+  returns `{ group, update(camera, dt, frameMs?), sample(x, z), heightAt(x, z), setExaggeration, setWireframe, stats(),
+  dispose() }`. It reads any [W-2] source: files, a URL or `generate()`. `maxDepth` defaults to the manifest's last
+  depth, and `cells` must be at least 8.
+- **[V-2] Selection** (`select.js`, pure). Each tile draws as 2 × 2 nodes of `cells / 2` cells. CDLOD over that quadtree:
+  - A node refines when its spacing projects to more than `sse` pixels, and only to a complete set of ready children,
+    so nothing is ever a hole.
+  - Each depth's SSE grows with the ground's angular speed across the view and with a frame-time controller (`thermal`).
+  - Wants go needed-now first, then a prefetch band by time to need, then the point 4 s ahead.
+- **[V-3] Drawing.**
+  - One grid of `cells / 2` cells with a skirt ring is drawn instanced per node and displaced on the GPU from a height
+    atlas (one texture layer per resident tile, a slot LRU that never evicts a tile drawn this frame).
+  - Instance origins are relative to the camera.
+  - Vertices morph to the parent level over the last 30 % of each node's band, two levels deep, so a node meets a coarser
+    neighbour exactly; skirts drop two cells.
+  - A failed tile is asked for again after `retryMs`, and its parent keeps drawing. A `null` tile (open sea) is never
+    drawn.
+- **[V-4] Shading.** The splat pair per sample (layers A, B and B's share) gives the three strongest layers round a
+  fragment: height-blended within 2 km (cut sharply for layers whose edge is `sharp`), mean colours past 4 km.
+  `loadMaterialLibrary(url)` reads flight-sim's library format; without one, every layer is grey.
+- **[V-5] Water (interim, until part 3).** The tiles' water level is drawn flat, running under the shore. The ground
+  decides the shoreline. It is coloured by depth: a sea ramp, or a darker fresh ramp above `seaLevel + 0.5`.
+- *Not in this part:* waves and shore (part 3); the fine depths flight-sim generates on the GPU from constraint packs
+  (a game supplies `generate()` instead); shadows from the terrain onto itself.
 
 ---
 
