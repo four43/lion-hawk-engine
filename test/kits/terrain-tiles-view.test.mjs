@@ -1,0 +1,133 @@
+// [V-1]–[V-3]: the tiled terrain view's selection and streaming in Node (no WebGL: the atlases are CPU mirrors here).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { MANIFEST, tileChannels } from './fixtures/tileWorld.js';
+import { encodeTile, createTileSource } from '../../src/kits/terrain/tiles/index.js';
+import { nodeGrid, selectNodes, depthSSE } from '../../src/kits/terrain/tiles/select.js';
+import { createTiledTerrainView, SlotLRU, nodeGeometry } from '../../src/kits/terrain/tiles/view.js';
+
+const M = { ...MANIFEST, depths: 5 };
+const height = (x, z) => 20 + 6 * Math.sin(x * 0.021) * Math.cos(z * 0.017);
+const water = (x, z) => (Math.hypot(x - 300, z + 300) < 120 ? 25 : NaN);
+const gen = (m = M, counter = { n: 0 }) => (d, i, j) => { counter.n++; return encodeTile(tileChannels(m, d, i, j, { height, water, material: x => (x < 0 ? 0 : 1) }), m); };
+const source = (o = {}) => createTileSource({ generate: gen(M, o.counter), manifest: M, cache: 512 });
+const camera = (x, y, z, tx = x, tz = z - 1) => {
+  const c = new THREE.PerspectiveCamera(60, 16 / 9, 1, 1e6);
+  c.position.set(x, y, z); c.lookAt(tx, 0, tz); c.updateMatrixWorld(); c.updateProjectionMatrix();
+  return c;
+};
+// frames until nothing is loading and the ready count has not moved for 5 frames
+// a 160 × 90 viewport: coarse enough that the fixture's selection fits a small atlas
+const small = { getSize: v => v.set(160, 90) };
+const settle = async (v, cam, max = 600) => {
+  let last = -1, still = 0;
+  for (let k = 0; k < max && still < 5; k++) {
+    v.update(cam, 1 / 60); await new Promise(r => setTimeout(r, 0));
+    const s = v.stats(); still = s.loading === 0 && s.ready === last ? still + 1 : 0; last = s.ready;
+  }
+};
+
+test('nodeGrid: every tile is 2 × 2 nodes of cells / 2, from (−half, −half)', () => {
+  const g = nodeGrid(M);
+  assert.equal(g.nodeCells, 8); assert.equal(g.spacing(2), 16); assert.equal(g.nodeSize(2), 128);
+  assert.equal(g.nodesPerSide(0), 8); assert.equal(g.nodesPerSide(2), 32);
+  assert.deepEqual(g.nodeOrigin(2, 3, 5), [-2048 + 3 * 128, -2048 + 5 * 128]);
+  assert.ok(g.inWorld(2, 15, 15)); assert.ok(!g.inWorld(2, 16, 0)); assert.ok(!g.inWorld(2, -1, 0));
+});
+
+test('selection: refines toward the camera only through ready tiles, wants the next depth first, and the draw tiles the world', () => {
+  const g = nodeGrid(M), ready = new Set();
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) ready.add(`0/${i}/${j}`); // 1,024 m root tiles: 4 × 4
+  const sel = o => selectNodes({ grid: g, cam: { x: 10, y: 40, z: 10 }, vel: { x: 0, y: 0, z: 0 }, K: 600, dt: 1 / 60, sseBase: 3.5, thermal: 1, kMotion: 0.5,
+    maxDepth: 4, ready: (d, i, j) => ready.has(`${d}/${i}/${j}`), bounds: () => [0, 40], visible: () => true, ...o });
+  let s = sel();
+  assert.equal(s.draw.length, 64); assert.ok(s.draw.every(n => n.d === 0));
+  assert.equal(s.want[0].d, 0, 'the roots first');
+  assert.deepEqual([s.want[16].d, s.want[16].i, s.want[16].j], [1, 4, 4], 'then the depth-1 tile under the camera');
+  for (let n = 0; n < 6; n++) for (const w of sel().want) ready.add(`${w.d}/${w.i}/${w.j}`);
+  s = sel();
+  assert.ok(s.draw.some(n => n.d === 4), 'the camera reaches the finest depth');
+  // the drawn nodes cover the world exactly once
+  const area = s.draw.reduce((a, n) => a + g.nodeSize(n.d) ** 2, 0);
+  assert.equal(area, (2 * M.half) ** 2);
+  const near = s.draw.filter(n => n.d === 4).every(n => n.dist < s.draw.filter(m => m.d === 0).reduce((a, m) => Math.min(a, m.dist), Infinity));
+  assert.ok(near, 'fine nodes are nearer than coarse ones');
+  for (const n of s.draw) assert.ok(n.morph[0] < n.morph[1] && n.pmorph[0] < n.pmorph[1]);
+});
+
+test('selection: an invisible node is not drawn; moving across the view raises every depth\'s SSE', () => {
+  const g = nodeGrid(M), base = { grid: g, cam: { x: 0, y: 40, z: 0 }, K: 600, dt: 1 / 60, sseBase: 3.5, thermal: 1, kMotion: 0.5, maxDepth: 4,
+    ready: () => true, bounds: () => [0, 40] };
+  const west = selectNodes({ ...base, vel: { x: 0, y: 0, z: 0 }, visible: b => b.x1 <= 0 });
+  assert.ok(west.draw.every(n => g.nodeOrigin(n.d, n.ni, n.nj)[0] < 0));
+  const o = { grid: g, K: 600, dt: 1 / 60, sseBase: 3.5, thermal: 1, kMotion: 0.5, maxDepth: 4, view: { x: 0, y: 0, z: -1 } };
+  const still = depthSSE({ ...o, vel: { x: 0, y: 0, z: 0 } }), across = depthSSE({ ...o, vel: { x: 300, y: 0, z: 0 } }), along = depthSSE({ ...o, vel: { x: 0, y: 0, z: -300 } });
+  assert.deepEqual(still, [3.5, 3.5, 3.5, 3.5, 3.5]); assert.deepEqual(along, still);
+  for (let d = 0; d <= 4; d++) assert.ok(across[d] > still[d]);
+  const sharp = selectNodes({ ...base, vel: { x: 0, y: 0, z: 0 }, visible: () => true }), blurred = selectNodes({ ...base, vel: { x: 3000, y: 0, z: 0 }, view: { x: 0, y: 0, z: -1 }, visible: () => true });
+  assert.ok(blurred.draw.length < sharp.draw.length, 'fewer fine nodes while the ground streams past');
+});
+
+test('SlotLRU: evicts the least recently used, never a slot pinned this frame', () => {
+  const l = new SlotLRU(2), out = [];
+  l.onEvict = k => out.push(k);
+  l.pin(1); assert.equal(l.alloc('a'), 0); assert.equal(l.alloc('b'), 1);
+  assert.equal(l.alloc('c'), -1, 'both pinned this frame');
+  l.pin(2); l.touch('b', 2);
+  assert.equal(l.alloc('c'), 0); assert.deepEqual(out, ['a']);
+});
+
+test('node geometry: a grid of (cells / 2 + 1)² vertices plus its skirt ring; the water draws the grid alone', () => {
+  const g = nodeGeometry(8);
+  assert.equal(g.position.count, 81 + 36);
+  assert.equal(g.surface, 8 * 8 * 6);
+  const p = g.position.array;
+  for (let v = 81; v < 117; v++) assert.equal(p[v * 3 + 1], 1, 'skirt vertices carry skirt = 1');
+});
+
+test('view: streams the root first, then finer tiles round the camera; sampling matches the tiles; nothing past the world is asked for', async () => {
+  const counter = { n: 0 }, src = source({ counter }), v = createTiledTerrainView({ source: src, layers: 128, renderer: small });
+  const cam = camera(300, 80, -100, 300, -300);
+  v.update(cam, 1 / 60);
+  assert.equal(v.stats().nodes, 0, 'nothing drawn before the root arrives');
+  await settle(v, cam);
+  const s = v.stats();
+  assert.equal(s.error, 0, s.lastError);
+  assert.ok(s.readyPerDepth[0] === 16 && s.readyPerDepth[4] > 0, JSON.stringify(s.readyPerDepth));
+  assert.ok(s.drawn[4] > 0, `drawn ${s.drawn}`);
+  for (const [x, z] of [[300, -100], [310.3, -250.7], [-1500, 1700]]) {
+    const r = v.sample(x, z);
+    assert.ok(Math.abs(r.h - height(x, z)) < 0.05 * 2 ** (4 - r.d), `${x}, ${z}: ${r.h} vs ${height(x, z)} at depth ${r.d}`);
+  }
+  assert.equal(v.sample(300, -300).w, 25, 'the lake');
+  assert.equal(v.sample(-300, 300).w, null);
+  assert.equal(v.sample(-40, 0).material, 'grass'); assert.equal(v.sample(40, 0).material, 'gravel');
+  // instances: one per drawn node, camera-relative
+  const g = v.group.children[0].geometry;
+  assert.equal(g.instanceCount, s.nodes);
+  assert.equal(v.group.children[0].position.x, 300);
+  v.dispose();
+});
+
+test('view: a full atlas evicts tiles nobody draws, keeps drawing, and a failing tile is retried, not fatal', async () => {
+  let fail = true;
+  const g = gen();
+  const src = createTileSource({ manifest: M, retry: [], generate: (d, i, j) => { if (d === 3 && fail) throw new Error('boom'); return g(d, i, j); } });
+  const v = createTiledTerrainView({ source: src, layers: 64, inFlight: 12, renderer: small, retryMs: 0 });
+  await settle(v, camera(0, 60, 0, 0, -200));
+  let s = v.stats();
+  assert.ok(s.error > 0 && /boom/.test(s.lastError));
+  assert.ok(s.nodes > 0, 'coarser depths keep drawing');
+  fail = false;
+  await settle(v, camera(-1500, 60, 1500, -1500, 1300), 60);
+  s = v.stats();
+  assert.ok(s.slots <= 64 && s.ready <= 64);
+  assert.ok(s.drawn[4] > 0, `the new place reaches the finest depth: ${JSON.stringify(s)}`);
+  v.dispose();
+});
+
+test('view: refuses a missing source and a grid too coarse for nodes', () => {
+  assert.throws(() => createTiledTerrainView({ manifest: M }), /tile source/);
+  assert.throws(() => createTiledTerrainView({ source: createTileSource({ manifest: { ...M, cells: 4 }, generate: () => null }) }), /cells must be at least 8/);
+});
