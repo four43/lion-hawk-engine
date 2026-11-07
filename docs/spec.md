@@ -10,7 +10,7 @@ Amended 2026-10-26: [H-6] clarification (powertrain `blip`, `bite`, turbo clutch
 Amended 2026-10-26: debug panels, §7.3 [D-8]–[D-12], with clarifications under [D-1], [D-3] and [D-7]. Built in 0.16.0.
 Amended 2026-11-01: distance level of detail, §6.4 [A-12]–[A-18], and the `LOD_FADE` feature under [M-11] (from Rally R19). Built in 0.17.0.
 Amended 2026-11-06: tiled ground, §3.8 [W-1]–[W-9], and the step gate [R-9] (from the flight-sim port). Built on `feat/tiled-ground`, unreleased; [W-8]'s producer is flight-sim's `tools/export-v5.mjs` until the port.
-Amended 2026-11-07: tiled terrain view, §3.9 [V-1]–[V-5] (part 2 of the flight-sim port). Built on `feat/tiled-terrain-view`, unreleased; its first user is flight-sim's world-gen UI (the Game view).
+Amended 2026-11-07: tiled terrain view, §3.9 [V-1]–[V-6] (part 2 of the flight-sim port). Built on `feat/tiled-terrain-view`, unreleased; its first user is flight-sim's world-gen UI (the Game view).
 
 Lion Hawk is an opinionated 3D web physics engine for browser games.
 
@@ -340,6 +340,11 @@ it is generating through it, so the preview looks like the game.
   `loadMaterialLibrary(url)` reads flight-sim's library format; without one, every layer is grey.
 - **[V-5] Water (interim, until part 3).** The tiles' water level is drawn flat, running under the shore. The ground
   decides the shoreline. It is coloured by depth: a sea ramp, or a darker fresh ramp above `seaLevel + 0.5`.
+- **[V-6] Live worlds.** `setSource(source)` swaps in a source over the same grid, for an edited or still-generating
+  world. Resident tiles keep drawing and are fetched again, drawn tiles first and coarse before fine, each replaced in
+  its slot, so the change streams in with no hole or flash. `setOverlay(texture, { x0, z0, size })` colours the
+  ground from a world-space texture instead of the splat; `null` returns to the splat. The world-gen UI uses both to
+  show every generation step in 3D, erosion included as it runs.
 - *Not in this part:* waves and shore (part 3); the fine depths flight-sim generates on the GPU from constraint packs
   (a game supplies `generate()` instead); shadows from the terrain onto itself.
 

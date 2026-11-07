@@ -131,3 +131,24 @@ test('view: refuses a missing source and a grid too coarse for nodes', () => {
   assert.throws(() => createTiledTerrainView({ manifest: M }), /tile source/);
   assert.throws(() => createTiledTerrainView({ source: createTileSource({ manifest: { ...M, cells: 4 }, generate: () => null }) }), /cells must be at least 8/);
 });
+
+test('setSource: a new world over the same grid streams in, the old tiles drawing until each is replaced in its slot', async () => {
+  const v = createTiledTerrainView({ source: source(), layers: 128, renderer: small }), cam = camera(300, 80, -100, 300, -300);
+  await settle(v, cam);
+  const before = v.stats(), h0 = v.sample(300, -100).h;
+  const raised = createTileSource({ manifest: M, cache: 512, generate: (d, i, j) => encodeTile(tileChannels(M, d, i, j, { height: (x, z) => height(x, z) - 30 }), M) });
+  v.setSource(raised);
+  v.update(cam, 1 / 60);
+  const mid = v.stats();
+  assert.equal(mid.nodes, before.nodes, 'nothing stops drawing while the new tiles load');
+  assert.ok(mid.stale > 0);
+  await settle(v, cam);
+  const after = v.stats();
+  assert.equal(after.error, 0, after.lastError);
+  assert.ok(Math.abs(v.sample(300, -100).h - (h0 - 30)) < 0.05, 'the drawn ground is the new world');
+  assert.ok(after.refreshes >= before.readyPerDepth.reduce((a, b) => a + b, 0) / 4, `refreshed ${after.refreshes}`);
+  assert.ok(after.drawn[4] > 0 && after.stale === 0, JSON.stringify(after));
+  assert.throws(() => v.setSource(createTileSource({ manifest: { ...M, half: 1024 }, generate: () => null })), /same grid/);
+  v.dispose();
+});
+

@@ -82,7 +82,7 @@ A kit is optional and imported per game. `lion-hawk/kits/<kit>` is the sim half 
 | Draw the terrain | `lion-hawk/kits/terrain/view` | `createTerrainMesh` | [defs-and-kits: Terrain kit](specs/as-built/defs-and-kits.md#terrain-kit) |
 | Ground for a world too large for one grid, streamed in tiles | `lion-hawk/kits/terrain` | `createTiledTerrain` | [defs-and-kits: Tiled terrain kit](specs/as-built/defs-and-kits.md#tiled-terrain-kit) |
 | Write, read or load terrain tiles (bake, server, loader) | `lion-hawk/kits/terrain/tiles` | `encodeTile`, `decodeTile`, `createTileSource` | [defs-and-kits: Tiled terrain kit](specs/as-built/defs-and-kits.md#tiled-terrain-kit) |
-| Draw a tiled world (CDLOD, splat materials, interim water) | `lion-hawk/kits/terrain/tiles/view` | `createTiledTerrainView`, `loadMaterialLibrary` | [defs-and-kits: Tiled terrain view](specs/as-built/defs-and-kits.md#tiled-terrain-view) |
+| Draw a tiled world (CDLOD, splat materials, interim water; live worlds via its setSource and setOverlay) | `lion-hawk/kits/terrain/tiles/view` | `createTiledTerrainView`, `loadMaterialLibrary` | [defs-and-kits: Tiled terrain view](specs/as-built/defs-and-kits.md#tiled-terrain-view) |
 | Mud, dirt and snow that builds up and washes off; a wet layer that soaks in a wash and dries | `lion-hawk/kits/coverage` | `coverageKit` | [defs-and-kits: Coverage kit](specs/as-built/defs-and-kits.md#coverage-kit) |
 | Draw coverage on meshes | `lion-hawk/kits/coverage/view` | `coverageView` | [defs-and-kits: Coverage kit](specs/as-built/defs-and-kits.md#coverage-kit) |
 | Particles and tyre marks | `lion-hawk/kits/fx/view` | `createParticles`, `createMarks` | [defs-and-kits: Fx kit](specs/as-built/defs-and-kits.md#fx-kit) |

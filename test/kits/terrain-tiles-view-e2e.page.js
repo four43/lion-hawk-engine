@@ -16,7 +16,7 @@ function tile(d, i, j) {
   return encodeTile({ d, i, j, height: H, water: W, splat: sp, material: mat }, M);
 }
 
-window.lhTiled = async ({ size = 128, pos, look, frames = 400 }) => {
+window.lhTiled = async ({ size = 128, pos, look, frames = 400, overlay = false }) => {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = size; document.body.append(canvas);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, logarithmicDepthBuffer: true });
   renderer.setPixelRatio(1); renderer.setSize(size, size, false); renderer.setClearColor(0xff00ff);
@@ -28,6 +28,7 @@ window.lhTiled = async ({ size = 128, pos, look, frames = 400 }) => {
   camera.position.set(...pos); camera.lookAt(...look); camera.updateMatrixWorld();
   const view = createTiledTerrainView({ source: createTileSource({ manifest: M, generate: tile, cache: 1024 }), renderer, layers: 256, thermal: false });
   scene.add(view.group);
+  if (overlay) { const t = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1); t.needsUpdate = true; view.setOverlay(t, { x0: -M.half, z0: -M.half, size: 2 * M.half }); }
   let last = -1, still = 0;
   for (let k = 0; k < frames && still < 5; k++) {
     view.update(camera, 1 / 60); renderer.render(scene, camera);
@@ -37,12 +38,13 @@ window.lhTiled = async ({ size = 128, pos, look, frames = 400 }) => {
   view.update(camera, 1 / 60); renderer.render(scene, camera);
   const gl = renderer.getContext(), px = new Uint8Array(size * size * 4);
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  let holes = 0, holesLow = 0, blue = 0;
+  let holes = 0, holesLow = 0, blue = 0, red = 0;
   for (let p = 0; p < px.length; p += 4) {
     if (px[p] === 255 && px[p + 1] === 0 && px[p + 2] === 255) { holes++; if (p / 4 < size * size * 0.4) holesLow++; } // rows from the bottom
     else if (px[p + 2] > px[p] + 20) blue++;
+    else if (px[p] > 2 * px[p + 1] + 20 && px[p] > 2 * px[p + 2] + 20) red++;
   }
   const stats = view.stats();
   view.dispose(); renderer.dispose(); canvas.remove();
-  return { errors, holes, holesLow, blue, drawn: stats.drawn, stats };
+  return { errors, holes, holesLow, blue, red, drawn: stats.drawn, stats };
 };

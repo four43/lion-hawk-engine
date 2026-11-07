@@ -1,4 +1,4 @@
-// [V-1]–[V-5] The tiled terrain view (lion-hawk/kits/terrain/tiles/view): a [W-1] tiled world drawn with CDLOD, ported
+// [V-1]–[V-6] The tiled terrain view (lion-hawk/kits/terrain/tiles/view): a [W-1] tiled world drawn with CDLOD, ported
 // from flight-sim's viewer (world_hd/terrain.js, stream.js, atlas.js) and made general over the world's grid.
 //
 // One shared grid of cells / 2 cells with a skirt ring is drawn instanced, once per selected node, and displaced in the
@@ -12,8 +12,13 @@
 //
 // createTiledTerrainView({ source, manifest, renderer, library?, layers = 256, sse = 3.5, maxDepth, inFlight = 6,
 //   ex = 1, water = true, envMap = null, targetMs = 1000 / 60, thermal = true, retryMs = 8000 })
-//   → { group, update(camera, dt, frameMs?), heightAt(x, z), sample(x, z), setExaggeration(ex), setWireframe(on),
-//       stats(), dispose() }
+//   → { group, update(camera, dt, frameMs?), heightAt(x, z), sample(x, z), setSource(source), setOverlay(texture, box),
+//       setExaggeration(ex), setWireframe(on), stats(), dispose() }
+// setSource swaps in a source over the same grid (an edited or still-generating world): resident tiles keep drawing and
+// are fetched again from it, drawn tiles first and coarse before fine, each replaced in its slot when it lands, so the
+// change streams in without a hole or a flash. setOverlay colours the ground from a world-space texture instead of the
+// splat (null: the splat again): texel (i, j) of an n × n texture covers box.x0 + i · box.size / n onward in x, and the
+// same from box.z0 in z (rows from z0, no flip).
 // source is a [W-2] tile source (url, dir or generate); a tile that failed is asked for again after retryMs. Water (interim, until part 3) is the tiles' water level drawn
 // flat and coloured by depth.
 import * as THREE from 'three';
@@ -141,10 +146,13 @@ vWNrm = objectNormal;
 // height blending near and mean colours far.
 const groundFrag = ({ S }) => /* glsl */`
   uniform highp usampler2DArray uSplat;
+  uniform sampler2D uOverlay;
+  uniform vec4 uOverlayBox; // x0, z0, size, on
   varying vec2 vLoc;
   varying vec3 vWPos, vWNrm;
   flat varying float vLayer;
   vec3 terrainColour() {
+    if (uOverlayBox.w > 0.5) return texture(uOverlay, (vWPos.xz - uOverlayBox.xy) / uOverlayBox.z).rgb;
     vec2 f = fract(vLoc);
     ivec2 i0 = clamp(ivec2(floor(vLoc)), ivec2(0), ivec2(${S - 2}));
     int id[8]; float wt[8];
@@ -265,7 +273,8 @@ function waterMaterial(uniforms, consts, envMap) {
 const ATTRS = ['iNode', 'iTex', 'iPar', 'iMorph'];
 
 export function createTiledTerrainView(opts = {}) {
-  const { source, renderer, library = null, layers = 256, sse = 3.5, inFlight = 6, water = true, envMap = null,
+  let { source } = opts;
+  const { renderer, library = null, layers = 256, sse = 3.5, inFlight = 6, water = true, envMap = null,
     targetMs = 1000 / 60, thermal: thermalOn = true, retryMs = 8000 } = opts;
   const manifest = checkManifest(opts.manifest ?? source?.manifest);
   if (typeof source?.load !== 'function') fail('pass a tile source (createTileSource)');
@@ -280,8 +289,9 @@ export function createTiledTerrainView(opts = {}) {
   const Wt = arrayTex(new Float32Array(LAYER * nLayers).fill(NONE), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
   const SP = arrayTex(new Uint8Array(LAYER * 4 * nLayers), S, nLayers, THREE.RGBAIntegerFormat, THREE.UnsignedByteType, 'RGBA8UI');
   const lru = new SlotLRU(nLayers), tiles = new Map();
-  const lib = library ?? emptyLibrary();
-  const uniforms = { ...lib.uniforms, uH: { value: H }, uW: { value: Wt }, uSplat: { value: SP }, uEx: { value: opts.ex ?? 1 }, uSea: { value: manifest.seaLevel ?? 0 } };
+  const lib = library ?? emptyLibrary(), blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
+  const uniforms = { ...lib.uniforms, uH: { value: H }, uW: { value: Wt }, uSplat: { value: SP }, uEx: { value: opts.ex ?? 1 }, uSea: { value: manifest.seaLevel ?? 0 },
+    uOverlay: { value: blank }, uOverlayBox: { value: new THREE.Vector4(0, 0, 1, 0) } };
   const key = (d, i, j) => `${d}/${i}/${j}`;
   lru.onEvict = k => { const r = tiles.get(k); if (r) { r.state = 'none'; r.slot = -1; } };
 
@@ -310,12 +320,12 @@ export function createTiledTerrainView(opts = {}) {
   group.add(ground); if (water) group.add(sea);
 
   // ---- streaming ----
-  let frame = 0, thermal = 1, loading = 0, queue = [], draw = [], prev = null, disposed = false;
+  let frame = 0, thermal = 1, loading = 0, queue = [], draw = [], prev = null, disposed = false, ver = 0, refreshes = 0;
   const vel = new THREE.Vector3(), frustum = new THREE.Frustum(), m4 = new THREE.Matrix4(), box3 = new THREE.Box3(), size = new THREE.Vector2(), viewDir = new THREE.Vector3();
   const rec = (d, i, j) => {
     const k = key(d, i, j);
     let r = tiles.get(k);
-    if (!r) tiles.set(k, (r = { key: k, d, i, j, state: 'none', slot: -1, minH: NaN, maxH: NaN, retryAt: 0, error: null }));
+    if (!r) tiles.set(k, (r = { key: k, d, i, j, state: 'none', slot: -1, minH: NaN, maxH: NaN, retryAt: 0, error: null, ver: -1, refreshing: false }));
     return r;
   };
   const ready = (d, i, j) => tiles.get(key(d, i, j))?.state === 'ready';
@@ -328,14 +338,17 @@ export function createTiledTerrainView(opts = {}) {
     }
     return [-1000 * ex, 9000 * ex];
   };
-  const arrive = (r, t) => {
+  // A tile from source version v. A refresh lands in the slot the tile already has.
+  const arrive = (r, t, v) => {
     loading--;
     if (disposed) return;
+    const refresh = r.refreshing; r.refreshing = false; r.ver = v;
+    if (refresh) refreshes++;
     if (t === null) { r.state = 'empty'; return; } // open sea / not baked: never drawn, its parent keeps drawing
     let lo = Infinity, hi = -Infinity;
     for (let k = 0; k < LAYER; k++) { const h = t.height[k], w = t.water[k]; if (h < lo) lo = h; if (h > hi) hi = h; if (w === w) { if (w < lo) lo = w; if (w > hi) hi = w; } }
     r.minH = lo; r.maxH = hi;
-    const slot = lru.alloc(r.key);
+    const slot = refresh && r.state === 'ready' ? r.slot : lru.alloc(r.key);
     if (slot < 0) { r.state = 'none'; r.retryAt = performance.now() + FULL_RETRY_MS; return; }
     const o = slot * LAYER, hd = H.image.data, wd = Wt.image.data, sd = SP.image.data;
     hd.set(t.height, o);
@@ -348,10 +361,15 @@ export function createTiledTerrainView(opts = {}) {
     const now = performance.now();
     for (const w of queue) {
       if (loading >= inFlight) break;
-      const r = rec(w.d, w.i, w.j);
-      if ((r.state === 'error' || r.state === 'none') && now >= r.retryAt) {
+      const r = rec(w.d, w.i, w.j), v = ver, src = source;
+      if (r.state === 'ready' && r.ver !== v && !r.refreshing) {
+        // stale: keep drawing it while the new one loads; a failure keeps the old one for this version
+        r.refreshing = true; loading++;
+        src.load(w.d, w.i, w.j).then(t => { arrive(r, t, v); pump(); },
+          err => { loading--; r.refreshing = false; r.ver = v; r.error = err.message; });
+      } else if ((r.state === 'error' || r.state === 'none') && now >= r.retryAt) {
         r.state = 'loading'; loading++;
-        source.load(w.d, w.i, w.j).then(t => { arrive(r, t); pump(); },
+        src.load(w.d, w.i, w.j).then(t => { arrive(r, t, v); pump(); },
           err => { loading--; r.state = 'error'; r.error = err.message; r.retryAt = performance.now() + retryMs; }); // asked for again from a later frame's pump, never from here (a tile failing at once would spin)
       }
     }
@@ -383,7 +401,13 @@ export function createTiledTerrainView(opts = {}) {
       for (let d = n.d, i = n.ni >> 1, j = n.nj >> 1; d >= 0; d--, i >>= 1, j >>= 1) lru.touch(key(d, i, j), f); // keep the drawn tile and its ancestors
     }
     for (const w of sel.want) if (ready(w.d, w.i, w.j)) lru.touch(key(w.d, w.i, w.j), f);
-    queue = sel.want;
+    // stale drawn tiles and the ancestors they morph toward go first, coarse before fine
+    const stale = new Map();
+    for (const n of draw) for (let d = n.d, i = n.ni >> 1, j = n.nj >> 1; d >= 0; d--, i >>= 1, j >>= 1) {
+      const k = key(d, i, j), r = tiles.get(k);
+      if (r?.state === 'ready' && r.ver !== ver && !stale.has(k)) stale.set(k, { d, i, j, priority: -1 + d * 1e-3 });
+    }
+    queue = stale.size ? [...stale.values()].sort((a, b) => a.priority - b.priority).concat(sel.want) : sel.want;
     pump();
 
     // instances
@@ -437,7 +461,20 @@ export function createTiledTerrainView(opts = {}) {
       else if (r.state === 'error') { error++; lastError = `${r.key}: ${r.error}`; }
       else if (r.state === 'empty') empty++;
     }
-    return { frame, thermal, sse: sse * thermal, drawn, nodes: count, readyPerDepth, ready: nReady, loading, error, lastError, empty, wanted: queue.length, slots: lru.size, slotsTotal: nLayers };
+    let stale = 0; for (const r of tiles.values()) if (r.state === 'ready' && r.ver !== ver) stale++;
+    return { frame, thermal, sse: sse * thermal, drawn, nodes: count, version: ver, stale, refreshes, readyPerDepth, ready: nReady, loading, error, lastError, empty, wanted: queue.length, slots: lru.size, slotsTotal: nLayers };
+  }
+
+  function setSource(s) {
+    const m = s?.manifest;
+    if (typeof s?.load !== 'function') fail('setSource needs a tile source');
+    if (m && (m.half !== manifest.half || m.cells !== manifest.cells || m.apron !== manifest.apron || m.rootSpacing !== manifest.rootSpacing)) fail('setSource needs a source over the same grid (half, cells, apron, rootSpacing); make a new view for another world');
+    source = s; ver++;
+    for (const r of tiles.values()) if (r.state === 'empty' || r.state === 'error') { r.state = 'none'; r.retryAt = 0; }
+  }
+  function setOverlay(texture, box) {
+    uniforms.uOverlay.value = texture ?? blank;
+    if (texture) uniforms.uOverlayBox.value.set(box.x0, box.z0, box.size, 1); else uniforms.uOverlayBox.value.w = 0;
   }
 
   function dispose() {
@@ -453,6 +490,7 @@ export function createTiledTerrainView(opts = {}) {
     get exaggeration() { return uniforms.uEx.value; },
     setExaggeration(ex) { uniforms.uEx.value = ex; },
     setWireframe(on) { ground.material.wireframe = on; },
+    setSource, setOverlay,
     tilesPerSide: d => tilesPerSide(manifest, d),
   };
 }

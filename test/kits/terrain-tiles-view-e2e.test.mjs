@@ -49,3 +49,12 @@ test('a low oblique view: the near ground reaches the finest depth with no holes
   assert.ok(r.holes > 0, 'the sky is clear colour (the test can see holes)');
   assert.equal(r.holesLow, 0, JSON.stringify(r.stats)); // the lower 40 % of the image is all ground
 });
+
+test('setOverlay: a world-space colour texture replaces the splat shading', async t => {
+  if (skip) return t.skip(skip);
+  const plain = await page.evaluate(() => window.lhTiled({ pos: [100, 350, 400], look: [100, 0, 100] }));
+  const r = await page.evaluate(() => window.lhTiled({ pos: [100, 350, 400], look: [100, 0, 100], overlay: true }));
+  assert.deepEqual(r.errors, []);
+  assert.equal(plain.red, 0);
+  assert.ok(r.red > 128 * 128 * 0.5, `red ground pixels: ${r.red}`);
+});

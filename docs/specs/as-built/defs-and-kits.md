@@ -274,6 +274,8 @@ The glossary lacks these terms. The terms are specific to the engine sound.
 - **B-382** Without a tile source, or with `cells` under 8, `createTiledTerrainView` throws. [src/kits/terrain/tiles/view.js:272; test/kits/terrain-tiles-view.test.mjs:130]
 - **B-383** `loadMaterialLibrary` resolves with the mean colours. Its `ready` resolves when the layer PNGs are decoded and turns textures on. [src/kits/terrain/tiles/library.js:62; src/kits/terrain/tiles/library.js:89]
 - **B-384** The water fragment is discarded where all four samples round it are dry or the water is not above the ground. A dry sample takes the highest wet level of the four. [src/kits/terrain/tiles/view.js:197; src/kits/terrain/tiles/view.js:253; test/kits/terrain-tiles-view-e2e.test.mjs:35]
+- **B-385** `setSource` refuses a source over another grid. After it, every drawn node keeps drawing; stale drawn tiles and their ancestors are fetched first, coarse before fine, and each lands in the slot it had. [src/kits/terrain/tiles/view.js:468; src/kits/terrain/tiles/view.js:404; src/kits/terrain/tiles/view.js:351; test/kits/terrain-tiles-view.test.mjs:135]
+- **B-386** `setOverlay(texture, box)` colours the ground from the texture over `box`; `setOverlay(null)` returns to the splat. [src/kits/terrain/tiles/view.js:475; test/kits/terrain-tiles-view-e2e.test.mjs:53]
 
 
 ### Vehicle kit: both backends
