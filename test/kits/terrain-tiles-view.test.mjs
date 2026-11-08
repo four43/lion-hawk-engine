@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { MANIFEST, tileChannels } from './fixtures/tileWorld.js';
 import { encodeTile, createTileSource } from '../../src/kits/terrain/tiles/index.js';
-import { nodeGrid, selectNodes, depthSSE } from '../../src/kits/terrain/tiles/select.js';
+import { nodeGrid, selectNodes, depthSSE, thermalStep } from '../../src/kits/terrain/tiles/select.js';
 import { createTiledTerrainView, SlotLRU, nodeGeometry } from '../../src/kits/terrain/tiles/view.js';
 
 const M = { ...MANIFEST, depths: 5 };
@@ -69,6 +69,18 @@ test('selection: an invisible node is not drawn; moving across the view raises e
   assert.ok(blurred.draw.length < sharp.draw.length, 'fewer fine nodes while the ground streams past');
 });
 
+test('thermal: steady and vsync-jittered frame times leave it still; only a sustained slow rate coarsens it, slowly', () => {
+  const run = (frames, ms) => { let t = 1, ema = 1000 / 60; const seen = []; for (let k = 0; k < frames; k++) { const f = ms(k); ({ thermal: t, ema } = thermalStep(t, f, 1000 / 60, ema, 1 / 60)); seen.push(t); } return seen; };
+  const steady = run(600, () => 16.7);
+  assert.ok(steady.every((t) => t === 1), 'a steady 60 fps holds');
+  const vsync = run(600, (k) => (k % 3 === 0 ? 33.3 : 16.7));   // a frame in three missing vsync: the mean is 1.33 × target
+  assert.ok(vsync.every((t) => t === 1), `a frame in three missing vsync does not pump it (${Math.max(...vsync)})`);
+  const slow = run(1200, () => 33.3);
+  assert.ok(slow.at(-1) > 1.4, `a sustained 30 fps coarsens it (${slow.at(-1)})`);
+  let jumps = 0; for (let k = 1; k < slow.length; k++) if (Math.abs(slow[k] - slow[k - 1]) > 0.01) jumps++;
+  assert.equal(jumps, 0, 'and never by more than 1 % in a frame');
+});
+
 test('SlotLRU: evicts the least recently used, never a slot pinned this frame', () => {
   const l = new SlotLRU(2), out = [];
   l.onEvict = k => out.push(k);
@@ -76,6 +88,27 @@ test('SlotLRU: evicts the least recently used, never a slot pinned this frame', 
   assert.equal(l.alloc('c'), -1, 'both pinned this frame');
   l.pin(2); l.touch('b', 2);
   assert.equal(l.alloc('c'), 0); assert.deepEqual(out, ['a']);
+});
+
+test('selection: hysteresis — a node refined last frame stays refined a little past its refine distance, and returns what it refined', () => {
+  const g = nodeGrid(M), base = { grid: g, vel: { x: 0, y: 0, z: 0 }, K: 600, dt: 1 / 60, sseBase: 3.5, thermal: 1, kMotion: 0.5, maxDepth: 4,
+    ready: () => true, bounds: () => [0, 0], visible: () => true };
+  const keys = (s) => new Set(s.draw.map((n) => `${n.d}/${n.ni}/${n.nj}`)), target = '0/4/4';   // the root node at (0, 0)–(512, 512) m of ±2,048 m
+  // rise above it until it stops refining: the first height it is drawn whole
+  let y = 10, below = null;
+  for (; y < 40000; y *= 1.01) { const s = selectNodes({ ...base, cam: { x: 256, y, z: 256 } }); if (keys(s).has(target)) break; below = s; }   // ≈ 11 km here
+  assert.ok(below && y < 40000, 'found where the root stops refining');
+  assert.ok(below.refined.has(target), 'the selection reports the nodes it refined');
+  const stay = selectNodes({ ...base, cam: { x: 256, y, z: 256 }, refined: below.refined });
+  assert.ok(!keys(stay).has(target), 'refined last frame: still refined just past its distance');
+  assert.ok(keys(selectNodes({ ...base, cam: { x: 256, y, z: 256 } })).has(target), 'not refined last frame: whole at that distance');
+  assert.ok(keys(selectNodes({ ...base, cam: { x: 256, y: y * 1.3, z: 256 }, refined: below.refined })).has(target), 'well past the band it coarsens all the same');
+});
+
+test('SlotLRU: reports how recently the slot it took was used', () => {
+  const l = new SlotLRU(2);
+  l.pin(1); l.alloc('a'); assert.equal(l.lastAge, Infinity, 'an empty slot'); l.alloc('b');
+  l.pin(4); l.alloc('c'); assert.equal(l.lastAge, 3, 'a, used three frames ago');
 });
 
 test('node geometry: a grid of (cells / 2 + 1)² vertices plus its skirt ring; the water draws the grid alone', () => {

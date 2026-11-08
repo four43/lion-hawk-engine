@@ -11,6 +11,7 @@ Amended 2026-10-26: debug panels, §7.3 [D-8]–[D-12], with clarifications unde
 Amended 2026-11-01: distance level of detail, §6.4 [A-12]–[A-18], and the `LOD_FADE` feature under [M-11] (from Rally R19). Built in 0.17.0.
 Amended 2026-11-06: tiled ground, §3.8 [W-1]–[W-9], and the step gate [R-9] (from the flight-sim port). Built on `feat/tiled-ground`, unreleased; [W-8]'s producer is flight-sim's `tools/export-v5.mjs` until the port.
 Amended 2026-11-07: tiled terrain view, §3.9 [V-1]–[V-6] (part 2 of the flight-sim port). Built on `feat/tiled-terrain-view`, unreleased; its first user is flight-sim's world-gen UI (the Game view).
+Amended 2026-11-08: [V-2] hysteresis, smoothed motion and a damped frame-time controller, [V-3] `stats().thrash`: no frame-to-frame level flicker (found in the world-gen UI). Built on `feat/tiled-terrain-view`, unreleased.
 
 Lion Hawk is an opinionated 3D web physics engine for browser games.
 
@@ -326,10 +327,16 @@ it is generating through it, so the preview looks like the game.
   - A node refines when its spacing projects to more than `sse` pixels, and only to a complete set of ready children,
     so nothing is ever a hole.
   - Each depth's SSE grows with the ground's angular speed across the view and with a frame-time controller (`thermal`).
+    Neither may flip nodes from frame to frame: the camera speed is smoothed over 0.25 s (a step over 500 m is a jump,
+    not motion), the motion term uses a smoothed frame length clamped to 1/240–1/30 s, and the controller follows a 1 s
+    average of the frame time and holds while it is within × 1.4 of its setting, drifting 0.3 % a frame otherwise.
+  - Hysteresis: a node refined last frame stays refined out to 1.15 × its refine distance.
   - Wants go needed-now first, then a prefetch band by time to need, then the point 4 s ahead.
 - **[V-3] Drawing.**
   - One grid of `cells / 2` cells with a skirt ring is drawn instanced per node and displaced on the GPU from a height
-    atlas (one texture layer per resident tile, a slot LRU that never evicts a tile drawn this frame).
+    atlas (one texture layer per resident tile, a slot LRU that never evicts a tile drawn this frame). An atlas smaller
+    than what is wanted thrashes; `stats().thrash` counts the tiles in the last second that took the slot of one used
+    within 30 frames, a sign to give it more `layers`.
   - Instance origins are relative to the camera.
   - Vertices morph to the parent level over the last 30 % of each node's band, two levels deep, so a node meets a coarser
     neighbour exactly; skirts drop two cells.

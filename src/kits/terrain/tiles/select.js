@@ -9,7 +9,8 @@
 // and the bands stay nested: a node's morph toward its parent then closes the seam to a coarser neighbour.
 import { tilesPerSide } from './grid.js';
 
-const THERMAL_RATE = 0.05, THERMAL_MIN = 0.75, THERMAL_MAX = 3, MORPH_START = 0.7, CLOSING_FLOOR = 20, PREFETCH_BAND = 1.5, PREFETCH_BASE = 0.1;
+export const HYSTERESIS = 1.15;
+const THERMAL_RATE = 0.003, THERMAL_TAU = 1, THERMAL_DEAD = 1.4, THERMAL_MIN = 0.75, THERMAL_MAX = 3, MORPH_START = 0.7, CLOSING_FLOOR = 20, PREFETCH_BAND = 1.5, PREFETCH_BASE = 0.1;
 
 // The node grid of a world: spacing, node size and origin per depth.
 export function nodeGrid(m) {
@@ -23,10 +24,18 @@ export function nodeGrid(m) {
   };
 }
 
-// Moves 5 % of the way toward frame / target each frame: one hitch does not flash the terrain coarser, and it settles
-// within a second or two.
-export const thermalStep = (thermal, frameMs, targetMs) =>
-  Math.min(THERMAL_MAX, Math.max(THERMAL_MIN, thermal + THERMAL_RATE * (frameMs / targetMs - thermal)));
+// The frame-time controller: thermalStep(thermal, frameMs, targetMs, ema, dt) → { thermal, ema }. ema is the frame time
+// smoothed over THERMAL_TAU seconds; thermal holds while ema / target is within × THERMAL_DEAD of it, and otherwise
+// drifts toward it by THERMAL_RATE a frame. Frame times are vsync-quantised (a frame just over budget reads twice the
+// target), and a coarser view renders faster: following each frame made it pump, every node at a band edge flipping at
+// once. Now a sustained slow rate coarsens it over a few seconds and nothing short of that moves it.
+export const thermalStep = (thermal, frameMs, targetMs, ema = targetMs, dt = targetMs / 1000) => {
+  ema += (frameMs - ema) * (1 - Math.exp(-dt / THERMAL_TAU));
+  const ratio = ema / targetMs;
+  if (ratio > thermal * THERMAL_DEAD) thermal = Math.min(THERMAL_MAX, thermal * (1 + THERMAL_RATE));
+  else if (ratio < thermal / THERMAL_DEAD) thermal = Math.max(THERMAL_MIN, thermal / (1 + THERMAL_RATE));
+  return { thermal, ema };
+};
 // The distance inside which a depth-d node refines at this SSE; K = viewport height / (2 tan(fov / 2)) in pixels.
 export const refineDist = (spacing, K, sse) => spacing * K / sse;
 
@@ -39,15 +48,17 @@ export function depthSSE({ grid, vel, view, K, dt, sseBase, thermal, kMotion, ma
   return out;
 }
 
-// selectNodes(o) → { draw, want }. o = { grid (nodeGrid), cam, vel, view?, K, dt, sseBase, thermal, kMotion, maxDepth,
-// ready(d, i, j), bounds(d, ni, nj) → [y0, y1], visible(box), lookAhead? }. visible gets one reused
+// selectNodes(o) → { draw, want, refined }. o = { grid (nodeGrid), cam, vel, view?, K, dt, sseBase, thermal, kMotion, maxDepth,
+// ready(d, i, j), bounds(d, ni, nj) → [y0, y1], visible(box), lookAhead?, refined? }. refined: the keys ('d/ni/nj') of
+// the nodes the last frame refined (its result's refined); such a node stays refined out to HYSTERESIS × its refine
+// distance, so a node at the boundary does not flip between levels from frame to frame. visible gets one reused
 // { x0, x1, y0, y1, z0, z1 } object and must not keep it.
 // draw: { d, ni, nj, dist, morph: [start, end], pmorph: [start, end] }; morph is the last 30 % of the node's band, which
 // ends at the parent depth's refine distance, and pmorph is the parent depth's own range (the vertex shader morphs a
 // fully morphed vertex on as the parent level does). want: { d, i, j, priority }, sorted: needed now (< 0.012), then
 // the prefetch band (0.1 + time to need), then the look-ahead point's (+ 1).
 export function selectNodes(o) {
-  const { grid, cam, vel, K, maxDepth, ready, bounds, visible } = o;
+  const { grid, cam, vel, K, maxDepth, ready, bounds, visible } = o, last = o.refined ?? null, refined = new Set();
   const lookAhead = o.lookAhead ?? 4;
   const sse = depthSSE(o), R = sse.map((v, d) => refineDist(grid.spacing(d), K, v));
   const band = d => (d > 0 ? R[d - 1] : 2 * R[0]), range = d => [MORPH_START * band(d), band(d)];
@@ -63,7 +74,8 @@ export function selectNodes(o) {
     const dist = Math.max(1, Math.hypot(dx, dy, dz));
     const rx = x0 + s / 2 - p.x, ry = (y0 + y1) / 2 - p.y, rz = z0 + s / 2 - p.z, rl = Math.hypot(rx, ry, rz) || 1;
     const along = (vel.x * rx + vel.y * ry + vel.z * rz) / rl, Rd = R[d];
-    const split = d < maxDepth && grid.inWorld(d + 1, ni, nj), refine = split && Rd > dist;
+    const nk = `${d}/${ni}/${nj}`, split = d < maxDepth && grid.inWorld(d + 1, ni, nj);
+    const refine = split && (last?.has(nk) ? HYSTERESIS * Rd : Rd) > dist;   // refined last frame: it keeps a margin before coarsening
     let complete = false;
     if (refine) {
       complete = ready(d + 1, ni, nj);
@@ -76,6 +88,7 @@ export function selectNodes(o) {
       if (!visible(box)) return;
     }
     if (complete) {
+      if (drawing) refined.add(nk);
       const ci = 2 * ni, cj = 2 * nj;
       visit(d + 1, ci, cj, p, drawing, bump); visit(d + 1, ci + 1, cj, p, drawing, bump);
       visit(d + 1, ci, cj + 1, p, drawing, bump); visit(d + 1, ci + 1, cj + 1, p, drawing, bump);
@@ -85,5 +98,5 @@ export function selectNodes(o) {
   for (let ni = 0; ni < n0; ni++) for (let nj = 0; nj < n0; nj++) want(0, ni >> 1, nj >> 1, 0);
   for (let ni = 0; ni < n0; ni++) for (let nj = 0; nj < n0; nj++) visit(0, ni, nj, cam, true, 0);
   for (let ni = 0; ni < n0; ni++) for (let nj = 0; nj < n0; nj++) visit(0, ni, nj, ahead, false, 1);
-  return { draw, want: [...wants.values()].sort((a, b) => a.priority - b.priority) };
+  return { draw, want: [...wants.values()].sort((a, b) => a.priority - b.priority), refined };
 }

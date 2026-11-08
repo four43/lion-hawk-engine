@@ -32,13 +32,19 @@ export { nodeGrid, selectNodes } from './select.js';
 
 const fail = m => { throw new Error(`terrain view: ${m}`); };
 const NONE = -1e30, K_MOTION = 0.5, LOOK_AHEAD = 4, FULL_RETRY_MS = 1000;
+// THRASH_FRAMES: an arriving tile taking the slot of one used this recently counts as thrash (stats().thrash, over the
+// last second): the atlas is too small for what is wanted, and the drawn nodes flip between levels; give it more layers.
+// VEL_TAU: the camera velocity is smoothed over this many seconds, so a frame's uneven step does not flip nodes between
+// levels.
+const THRASH_FRAMES = 30, VEL_TAU = 0.25, TELEPORT = 500, DT_MIN = 1 / 240, DT_MAX = 1 / 30;   // TELEPORT: m in one frame, a jump, not motion
 const NEAR = 2000, FAR = 4000, BLEND_DEPTH = 0.2; // texture → mean-colour fade (m); height-blend depth
 
 // Slots by least-recent use. touch(key, frame) stamps a slot; pin(frame) declares the current frame, and a slot stamped
 // with it is never evicted, so a tile drawn this frame cannot lose its layer to one arriving between frames. alloc()
-// returns −1 when every slot is pinned; onEvict(key) is told whose slot was taken.
+// returns −1 when every slot is pinned; onEvict(key) is told whose slot was taken, and lastAge is how many frames ago
+// the evicted slot was last used (Infinity when it was empty): a small one means the atlas is thrashing.
 export class SlotLRU {
-  constructor(n) { this.n = n; this.keyOf = new Array(n).fill(null); this.used = new Float64Array(n).fill(-1); this.slotOf = new Map(); this.frame = -Infinity; this.onEvict = null; }
+  constructor(n) { this.n = n; this.lastAge = Infinity; this.keyOf = new Array(n).fill(null); this.used = new Float64Array(n).fill(-1); this.slotOf = new Map(); this.frame = -Infinity; this.onEvict = null; }
   get size() { return this.slotOf.size; }
   get(key) { return this.slotOf.get(key); }
   touch(key, frame) { const s = this.slotOf.get(key); if (s !== undefined) this.used[s] = frame; }
@@ -53,6 +59,7 @@ export class SlotLRU {
     }
     if (best < 0) return -1;
     const old = this.keyOf[best];
+    this.lastAge = old !== null ? this.frame - this.used[best] : Infinity;
     if (old !== null) { this.slotOf.delete(old); this.onEvict?.(old); }
     this.keyOf[best] = key; this.slotOf.set(key, best); this.used[best] = this.frame;
     return best;
@@ -320,7 +327,8 @@ export function createTiledTerrainView(opts = {}) {
   group.add(ground); if (water) group.add(sea);
 
   // ---- streaming ----
-  let frame = 0, thermal = 1, loading = 0, queue = [], draw = [], prev = null, disposed = false, ver = 0, refreshes = 0;
+  let frame = 0, thermal = 1, frameEma = targetMs, dtSel = 1 / 60, refined = null, loading = 0, queue = [], draw = [], prev = null, disposed = false, ver = 0, refreshes = 0;
+  const rawVel = new THREE.Vector3(), thrashAt = [];
   const vel = new THREE.Vector3(), frustum = new THREE.Frustum(), m4 = new THREE.Matrix4(), box3 = new THREE.Box3(), size = new THREE.Vector2(), viewDir = new THREE.Vector3();
   const rec = (d, i, j) => {
     const k = key(d, i, j);
@@ -349,6 +357,7 @@ export function createTiledTerrainView(opts = {}) {
     for (let k = 0; k < LAYER; k++) { const h = t.height[k], w = t.water[k]; if (h < lo) lo = h; if (h > hi) hi = h; if (w === w) { if (w < lo) lo = w; if (w > hi) hi = w; } }
     r.minH = lo; r.maxH = hi;
     const slot = refresh && r.state === 'ready' ? r.slot : lru.alloc(r.key);
+    if (slot >= 0 && !refresh && lru.lastAge <= THRASH_FRAMES) thrashAt.push(performance.now());
     if (slot < 0) { r.state = 'none'; r.retryAt = performance.now() + FULL_RETRY_MS; return; }
     const o = slot * LAYER, hd = H.image.data, wd = Wt.image.data, sd = SP.image.data;
     hd.set(t.height, o);
@@ -379,17 +388,21 @@ export function createTiledTerrainView(opts = {}) {
     const f = ++frame;
     lru.pin(f);
     const cam = camera.position;
-    if (prev) vel.subVectors(cam, prev).divideScalar(Math.max(dt, 1e-3)); else prev = new THREE.Vector3();
+    if (prev) { rawVel.subVectors(cam, prev).divideScalar(Math.max(dt, 1e-3)); if (rawVel.length() * Math.max(dt, 1e-3) > TELEPORT) vel.set(0, 0, 0); else vel.lerp(rawVel, 1 - Math.exp(-dt / VEL_TAU)); } else prev = new THREE.Vector3();
     prev.copy(cam);
-    thermal = thermalOn ? thermalStep(thermal, frameMs, targetMs) : 1;
+    if (thermalOn) ({ thermal, ema: frameEma } = thermalStep(thermal, frameMs, targetMs, frameEma, dt)); else thermal = 1;
+    // the motion blur term scales with the frame's length: a smoothed, clamped one, so one long frame does not coarsen
+    // every depth at once for that frame (and refine it all again on the next)
+    dtSel += (Math.min(DT_MAX, Math.max(DT_MIN, dt)) - dtSel) * (1 - Math.exp(-dt / VEL_TAU));
     const h = renderer ? renderer.getSize(size).y : 720;
     const K = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov ?? 50) / 2));
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
     const sel = selectNodes({
-      grid, cam, vel, view: camera.getWorldDirection(viewDir), K, dt, sseBase: sse, thermal, kMotion: K_MOTION, maxDepth, lookAhead: LOOK_AHEAD,
-      ready, bounds, visible: b => { box3.min.set(b.x0, b.y0, b.z0); box3.max.set(b.x1, b.y1, b.z1); return frustum.intersectsBox(box3); },
+      grid, cam, vel, view: camera.getWorldDirection(viewDir), K, dt: dtSel, sseBase: sse, thermal, kMotion: K_MOTION, maxDepth, lookAhead: LOOK_AHEAD,
+      ready, bounds, visible: b => { box3.min.set(b.x0, b.y0, b.z0); box3.max.set(b.x1, b.y1, b.z1); return frustum.intersectsBox(box3); }, refined,
     });
+    refined = sel.refined;
     draw = [];
     for (const n of sel.draw) {
       const r = tiles.get(key(n.d, n.ni >> 1, n.nj >> 1));
@@ -462,7 +475,8 @@ export function createTiledTerrainView(opts = {}) {
       else if (r.state === 'empty') empty++;
     }
     let stale = 0; for (const r of tiles.values()) if (r.state === 'ready' && r.ver !== ver) stale++;
-    return { frame, thermal, sse: sse * thermal, drawn, nodes: count, version: ver, stale, refreshes, readyPerDepth, ready: nReady, loading, error, lastError, empty, wanted: queue.length, slots: lru.size, slotsTotal: nLayers };
+    while (thrashAt.length && thrashAt[0] < performance.now() - 1000) thrashAt.shift();
+    return { frame, thermal, thrash: thrashAt.length, sse: sse * thermal, drawn, nodes: count, version: ver, stale, refreshes, readyPerDepth, ready: nReady, loading, error, lastError, empty, wanted: queue.length, slots: lru.size, slotsTotal: nLayers };
   }
 
   function setSource(s) {
