@@ -153,6 +153,7 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 | 138 | Menus can't be driven with a controller | Rally, Tractor Pickup | done (menu-nav, 2026-10-18) |
 | 139 | A view half's `frame` lost its `this` | Rally | done (menu-nav, 2026-10-18) |
 | 140 | The test machine's controllers reach browser tests | Rally, Tractor Pickup | done (menu-nav, 2026-10-18) |
+| 141 | Tiled terrain flickers between levels while panning | flight-sim | done (`feat/tiled-terrain-view`, 2026-11-08) |
 
 ## Entries
 
@@ -931,3 +932,21 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 - **Workaround:** None needed.
 - **Engine change:** `openGame` (and `peers`) replace `navigator.getGamepads` with a fake by default (`pads: 'fake'`; `pads: 'host'` opts out); `game.pad(state)` plugs in a scripted standard pad and `game.frames(n)` waits for devices to read it (T-17).
 - **Status:** done (menu-nav, 2026-10-18).
+
+### 141. Tiled terrain flickers between levels while panning: flight-sim (tiled terrain view)
+- **What happened:** In flight-sim's world-gen UI the terrain's nodes, and the trees drawn per node, flickered while panning, and medium-distance tiles pulsed together. Three causes stacked:
+  - **The atlas thrashed.** The 2 m set wanted ~900 resident tiles in a 512-layer atlas. Each arriving tile evicted a wanted one: 243 tile loads in 4 s with the camera still.
+  - **The selection reacted frame by frame.** The motion term used the raw one-frame velocity and that frame's `dt`, so one long frame coarsened every depth. Nodes refined and coarsened at the same distance.
+  - **The frame-time controller pumped.** It moved 5 % a frame toward the vsync-quantised frame time. Coarser renders faster, so it oscillated.
+
+  A 10 s pan changed 12,469 drawn nodes, nearly all flipping back within 2 s.
+- **Workaround:** flight-sim gives its 2 m set a 1,024-layer atlas and turns the controller off (`thermal: false`) in its editor.
+- **Engine change:** Spec [V-2], [V-3]:
+  - Hysteresis: a node refined last frame stays refined to 1.15 × its refine distance, and `selectNodes` returns `refined`.
+  - The camera velocity is smoothed over 0.25 s, and a jump over 500 m resets it.
+  - The motion term's frame length is smoothed and clamped to 1/240–1/30 s.
+  - `thermalStep` follows a 1 s average with a × 1.4 deadband and drifts 0.3 % a frame.
+  - `stats().thrash` counts an atlas too small for its working set.
+
+  The same pan now changes 341 nodes (450 with the CPU throttled 4×), with no thrash. The investigation, measurements and how to diagnose it again are in flight-sim's `docs/specs/world/terrain-lod-flicker.md`. Open: the atlas size is still the caller's guess. A view could size it from the working set, or degrade by coarsening when `thrash` is non-zero.
+- **Status:** done (`feat/tiled-terrain-view`, 2026-11-08).
