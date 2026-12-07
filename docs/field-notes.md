@@ -154,6 +154,7 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 | 139 | A view half's `frame` lost its `this` | Rally | done (menu-nav, 2026-10-18) |
 | 140 | The test machine's controllers reach browser tests | Rally, Tractor Pickup | done (menu-nav, 2026-10-18) |
 | 141 | Tiled terrain flickers between levels while panning | flight-sim | done (`feat/tiled-terrain-view`, 2026-11-08) |
+| 142 | One convex hull per part fills in a concave aircraft part | flight-sim | open |
 
 ## Entries
 
@@ -950,3 +951,16 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 
   The same pan now changes 341 nodes (450 with the CPU throttled 4×), with no thrash. The investigation, measurements and how to diagnose it again are in flight-sim's `docs/specs/world/terrain-lod-flicker.md`. Open: the atlas size is still the caller's guess. A view could size it from the working set, or degrade by coarsening when `thrash` is non-zero.
 - **Status:** done (`feat/tiled-terrain-view`, 2026-11-08).
+
+### 142. One convex hull per part fills in a concave aircraft part: flight-sim (Forma aircraft)
+- **What happened:** flight-sim's aircraft collide with one convex hull per breakable part, built from the GLB's raw vertices. Its physics lives outside the engine: one collider per part in `vehicles/plane/body.js` (Rapier) and `vehicles/aircraft/plugin.js` (compound). A concave part collides as its convex hull. A boat hull fills in under its tail boom and planing step. A wing with a winglet and a strut fills in the gap between them, and a U bracket fills in its slot. The bake has the same limit when a model has no `col-*` nodes: one hull per (part, material).
+- **Workaround:** None in the game yet. The glb-author skill's `collide.mjs` splits each part into convex pieces with CoACD (about 40 s for a 13-part CL-415, 44 hulls of at most 64 points). With `--col-nodes` it writes them as `col-hull-<part>-<i>` nodes. The engine's own `classify` and `collidersOf` accept that file: 44 hull colliders, each tagged with its part.
+- **Engine change:** Mostly none: multi-hull parts already work through `col-hull-*` nodes and sidecar entries tagged by `part`. Open questions:
+  - **Parts are meshes, breakable parts are groups.** A glb-author model's breakable part is a group of meshes (`part_wingL` holding skin, strut and winglet). The bake counts every mesh as a part: 40 parts where the game has 13. Either the bake learns group parts (a node prefix or `extras.part` on a group), or the game names one mesh per group as the part.
+  - **All or nothing.** Once a model has any `col-*` node, the bake uses only those, so every part needs one. Accept that, or warn about parts left without a collider.
+  - **Mass.** `massOf` sums hull volumes. CoACD pieces barely overlap, but check the mass against the one-hull version.
+  - **Run it in the bake?** `bake` could call a decomposition itself (`colliders: { decompose: { threshold } }`). It needs Python CoACD, and there's no WASM build, so keep it an offline tool unless that changes.
+
+  On the game side, moving flight-sim's aircraft to the sidecar path (or to several colliders per part in its own two physics paths) also changes the breakup bookkeeping (`colliders: part → collider`) and needs `test/fixtures/plane-golden.json` captured again.
+- **Status:** open.
+
