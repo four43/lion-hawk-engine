@@ -2,7 +2,7 @@
 // model's levels, and which levels createLodInstances and createScatter put each instance in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ShaderLib, BoxGeometry, BufferAttribute, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, OrthographicCamera, Vector4 } from 'three';
+import { ShaderLib, BoxGeometry, PlaneGeometry, BufferAttribute, DataTexture, DoubleSide, FrontSide, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, OrthographicCamera, Vector2, Vector4 } from 'three';
 import { defineMaterials } from '../src/defs/materials.js';
 import { createMaterialCompiler } from '../src/view/materials/compiler.js';
 import { checkRender } from '../src/view/render/pipeline.js';
@@ -144,4 +144,69 @@ test('createScatter and createLodInstances: bad input names the problem', () => 
   assert.throws(() => createLodInstances({ asset: model(), distances: [70, 230, 720], compiler: c, max: 0 }), /max/);
   const S = createScatter({ asset: model(), items: line(), distances: [70, 230, 720], compiler: c });
   assert.throws(() => S.update({ x: 0, y: 0, z: 0 }), /render camera/);
+});
+
+// A-19: a two-level model as the loader gives it: lod0 a box with a base-colour and a normal map, lod1 crossed billboards
+// (three quads) with a cutout texture (glTF MASK → alphaTest), all in the registry's steel.
+function textured() {
+  const root = new Group(), map = new DataTexture(new Uint8Array(4), 1, 1), normalMap = new DataTexture(new Uint8Array(4), 1, 1), cut = new DataTexture(new Uint8Array(4), 1, 1);
+  const lod0 = new Group(); lod0.name = 'lod0'; root.add(lod0);
+  const body = new MeshStandardMaterial({ map, normalMap, normalScale: new Vector2(1, -1) }); body.name = 'steel';
+  lod0.add(new Mesh(new BoxGeometry(2, 2, 2), body));
+  const lod1 = new Group(); lod1.name = 'lod1'; root.add(lod1);
+  const card = new MeshStandardMaterial({ map: cut, alphaTest: 0.5 }); card.name = 'steel';
+  for (const yaw of [0, Math.PI / 3, 2 * Math.PI / 3]) { const q = new Mesh(new PlaneGeometry(2, 2), card); q.rotation.y = yaw; lod1.add(q); }
+  return { scene: root, map, normalMap, cut };
+}
+
+test('A-19: the compiler takes normalMap, normalScale and alphaTest; a cutout draws both sides; each is in the cache key', () => {
+  const c = mc(), nm = new DataTexture(new Uint8Array(4), 1, 1);
+  const plain = c.get('steel', {}), bumped = c.get('steel', { normalMap: nm, normalScale: [1, -1] }), cut = c.get('steel', { alphaTest: 0.5 });
+  assert.equal(bumped.normalMap, nm); assert.deepEqual(bumped.normalScale.toArray(), [1, -1]);
+  assert.equal(cut.alphaTest, 0.5); assert.equal(cut.side, DoubleSide); assert.equal(plain.side, FrontSide);
+  assert.equal(new Set([plain, bumped, cut, c.get('steel', { alphaTest: 0.3 }), c.get('steel', { normalMap: nm })]).size, 5);
+  assert.equal(c.get('steel', { alphaTest: 0.5 }), cut, 'cached');
+  assert.throws(() => c.get('steel', { alphaTest: 1.5 }), /alphaTest/);
+});
+
+test('A-19: a cutout material\'s depth twin carries its map and alphaTest, so the shadow has the cutout\'s shape', () => {
+  const c = mc(), map = new DataTexture(new Uint8Array(4), 1, 1), d = c.depth(c.get('steel', { map, alphaTest: 0.5, instanced: true, lodFade: true }));
+  assert.equal(d.map, map); assert.equal(d.alphaTest, 0.5); assert.equal(d.side, DoubleSide);
+  assert.equal(c.depth(c.get('steel', { map })).map, null, 'an opaque material\'s twin needs no texture');
+});
+
+test('A-19: apply() takes normalMap and alphaTest from the loaded glTF material', () => {
+  const c = mc(), { scene, normalMap, cut } = textured();
+  c.apply(scene);
+  const [box, card] = [scene.getObjectByName('lod0').children[0], scene.getObjectByName('lod1').children[0]];
+  assert.equal(box.material.normalMap, normalMap); assert.deepEqual(box.material.normalScale.toArray(), [1, -1]);
+  assert.equal(card.material.map, cut); assert.equal(card.material.alphaTest, 0.5); assert.equal(card.material.side, DoubleSide);
+});
+
+test('A-19: lodLevels keeps UVs and textures per group; a textured mesh without UVs throws', () => {
+  const t = textured(), levels = lodLevels(t);
+  assert.equal(levels.length, 2);
+  const [box] = levels[0], [cards] = levels[1];
+  assert.equal(box.map, t.map); assert.equal(box.normalMap, t.normalMap); assert.deepEqual(box.normalScale, [1, -1]);
+  assert.ok(box.geometry.attributes.uv, 'uv kept');
+  assert.equal(cards.alphaTest, 0.5); assert.equal(cards.map, t.cut);
+  assert.equal(cards.geometry.attributes.uv.count, 12, 'three quads merged');
+  const plain = lodLevels(model([1]))[0][0];
+  assert.equal(plain.geometry.attributes.uv, undefined, 'untextured levels stay without uv');
+  const two = new Group(), a = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ map: t.map })), b = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+  a.material.name = b.material.name = 'steel'; two.add(a, b);
+  assert.equal(lodLevels(two)[0].length, 2, 'same name, different textures: two groups');
+  const bare = new Group(), m = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ map: t.map })); m.name = 'trunk'; m.material.name = 'steel';
+  m.geometry.deleteAttribute('uv'); bare.add(m);
+  assert.throws(() => lodLevels(bare), /mesh 'trunk' .*texture.*no UVs/);
+});
+
+test('A-19: createLodInstances draws a textured level with its textures, cutout and LOD_FADE, and a cutout shadow', () => {
+  const t = textured(), c = mc(), L = createLodInstances({ asset: t, distances: [50, 200], band: 5, compiler: c, max: 4, shadowLevels: 2 });
+  const [box, cards] = [L.levels[0][0].mesh, L.levels[1][0].mesh];
+  assert.equal(box.material.map, t.map); assert.equal(box.material.normalMap, t.normalMap);
+  assert.equal(cards.material.alphaTest, 0.5); assert.equal(cards.material.side, DoubleSide);
+  assert.ok(cards.material.userData.lh.features.includes('LOD_FADE'));
+  assert.equal(cards.customDepthMaterial.alphaTest, 0.5); assert.equal(cards.customDepthMaterial.map, t.cut);
+  L.dispose();
 });

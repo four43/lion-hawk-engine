@@ -57,11 +57,17 @@ export function createMaterialCompiler(registry = defineMaterials({}), { shading
   // A-16: the eye every LOD_FADE material measures from (xyz) and its LOD scale (w); lod.refFov / lod.bias set the scale.
   const eye = { value: new Vector4(0, 0, 0, 1) }, lod = { refFov: null, bias: 1 };
 
-  const norm = (o = {}) => ({
-    instanced: !!o.instanced, vertexColors: !!o.vertexColors, skinned: !!o.skinned, receiveShadow: o.receiveShadow !== false,
-    map: o.map ?? null, fur: o.fur !== false, paint: !!o.paint, lodFade: !!o.lodFade,
-    wind: o.wind ? { fade: [...(o.wind.fade ?? [0, 0])], amp: [...(o.wind.amp ?? WIND_AMP)] } : null,
-  });
+  const norm = (o = {}) => {
+    const alphaTest = o.alphaTest ?? 0, ns = o.normalScale?.isVector2 ? o.normalScale.toArray() : o.normalScale ?? [1, 1];
+    if (!(Number.isFinite(alphaTest) && alphaTest >= 0 && alphaTest <= 1)) throw new Error(`compiler: alphaTest must be a number from 0 to 1 (got ${JSON.stringify(o.alphaTest)})`);
+    if (!(Array.isArray(ns) && ns.length === 2 && ns.every(Number.isFinite))) throw new Error(`compiler: normalScale must be [x, y] or a Vector2 (got ${JSON.stringify(o.normalScale)})`);
+    return {
+      instanced: !!o.instanced, vertexColors: !!o.vertexColors, skinned: !!o.skinned, receiveShadow: o.receiveShadow !== false,
+      map: o.map ?? null, fur: o.fur !== false, paint: !!o.paint, lodFade: !!o.lodFade,
+      normalMap: o.normalMap ?? null, normalScale: o.normalMap ? [ns[0], ns[1]] : [1, 1], alphaTest, // A-19: from a loaded glTF material
+      wind: o.wind ? { fade: [...(o.wind.fade ?? [0, 0])], amp: [...(o.wind.amp ?? WIND_AMP)] } : null,
+    };
+  };
 
   function featuresOf(def, o) {
     const look = def.look ?? {}, f = [];
@@ -105,6 +111,7 @@ export function createMaterialCompiler(registry = defineMaterials({}), { shading
   }
 
   const keyOf = (id, o, features) => [id, shading, +o.instanced, +o.vertexColors, +o.skinned, +o.receiveShadow, o.map?.uuid ?? '', features.join('+')].join('|')
+    + (o.normalMap ? `|nm:${o.normalMap.uuid}:${o.normalScale.join(',')}` : '') + (o.alphaTest ? `|cut:${o.alphaTest}` : '')
     + (o.wind ? `|wind:${o.wind.fade.join(',')}:${o.wind.amp.join(',')}` : '');
 
   function get(id, opts) {
@@ -123,6 +130,8 @@ export function createMaterialCompiler(registry = defineMaterials({}), { shading
     if (o.vertexColors) m.color.setRGB(1, 1, 1); // D5: vertex colours replace look.color
     if (o.paint) m.color.setRGB(1, 1, 1); // the paint value sets it (mode 1)
     if (o.map) m.map = o.map;                     // a glTF base-colour texture (the barn)
+    if (o.normalMap) { m.normalMap = o.normalMap; m.normalScale.set(o.normalScale[0], o.normalScale[1]); } // A-19: baked detail
+    if (o.alphaTest) { m.alphaTest = o.alphaTest; m.side = DoubleSide; } // A-19: a cutout (billboard, leaf card) is seen from both sides
     m.userData.lh = { id, key, tier: shading, instanced: o.instanced, vertexColors: o.vertexColors, skinned: o.skinned, receiveShadow: o.receiveShadow, features };
     m.userData.lhUse = o.instanced ? 'instanced' : o.skinned ? 'skinned' : 'plain'; // the mesh kind warm() needs (matSplit)
     m.userData.lhShared = true;                                                     // disposeTree skips it
@@ -214,7 +223,7 @@ export function createMaterialCompiler(registry = defineMaterials({}), { shading
       o.userData.lhMat = names; // the authored names survive re-apply and clone (userData is JSON-copied)
       const a = o.geometry.attributes, inst = instanced || !!o.isInstancedMesh;
       const out = names.map((name, i) => {
-        const opts = { instanced: inst, vertexColors: !!a.color, skinned: !!o.isSkinnedMesh, receiveShadow: o.receiveShadow, map: list[i]?.map ?? null, fur: !!a.furShell, paint: name.startsWith('paint-') && !!a.color && !!a.lhPaint };
+        const opts = { instanced: inst, vertexColors: !!a.color, skinned: !!o.isSkinnedMesh, receiveShadow: o.receiveShadow, map: list[i]?.map ?? null, normalMap: list[i]?.normalMap ?? null, normalScale: list[i]?.normalScale, alphaTest: list[i]?.alphaTest ?? 0, fur: !!a.furShell, paint: name.startsWith('paint-') && !!a.color && !!a.lhPaint };
         let m;
         if (name.startsWith('paint-')) {
           const c = colors?.[name.slice(6)];
@@ -271,6 +280,7 @@ export function createMaterialCompiler(registry = defineMaterials({}), { shading
     const m = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
     m.name = `${material.name}:depth`;
     m.side = material.side;
+    if (material.alphaTest > 0) { m.map = material.map; m.alphaTest = material.alphaTest; } // A-19: the shadow has the cutout's shape
     const moved = s.features.filter(f => DEPTH_FEATURES.includes(f));
     if (moved.length || s.extras.length) {
       const key = `lhd:${moved.join('+')}${s.extras.map(x => `|x:${x.name}`).join('')}`;

@@ -1,5 +1,5 @@
 // Distance level of detail (A-12–A-18). A model's levels are its lod0 … lodN nodes (A-12; a model without them is one
-// level); each level's meshes are merged per material into one geometry in the model's frame and drawn by one
+// level); each level's meshes are merged per material and textures (A-19) into one geometry in the model's frame and drawn by one
 // createInstances mesh with a LOD_FADE material (M-11). Every level geometry carries its window as lhLod = (in, out,
 // band): the GPU fades between levels per instance per frame (A-13), the CPU only decides which meshes hold an instance:
 // those whose window, widened by the band, holds its scaled distance.
@@ -13,7 +13,8 @@ const LEVELS = ['lod0', 'lod1', 'lod2', 'lod3'];
 const LAG = 1;     // m (scaled) more on each side of a window: the GPU's eye may be a frame ahead of the CPU's
 const ZOOM = 1.1;  // the scatter refills once the LOD scale changes by more than this factor (A-15)
 
-// The levels of a loaded model (assets.get(key), or its scene): per level, [{ name, geometry }], one per material.
+// The levels of a loaded model (assets.get(key), or its scene): per level, [{ name, geometry, map, normalMap, normalScale, alphaTest }],
+// one per material and textures (A-19: a baked level, or crossed billboards with a cutout).
 export function lodLevels(asset) {
   const scene = asset?.scene ?? asset;
   if (!scene?.isObject3D) throw new Error('lod: asset must be a loaded model (assets.get(key)) or its scene');
@@ -28,24 +29,30 @@ export function lodLevels(asset) {
       if (Array.isArray(o.material)) throw new Error(`lod: mesh '${o.name}' has several materials; split it per material`);
       const name = o.userData.lhMat?.[0] ?? o.material?.name ?? '';
       if (name.startsWith('paint-')) throw new Error(`lod: mesh '${o.name}' uses ${name}; paint slots are not drawn with levels yet`);
-      (byMat.get(name) ?? byMat.set(name, []).get(name)).push(o);
+      const mt = o.material, map = mt?.map ?? null, normalMap = mt?.normalMap ?? null, alphaTest = mt?.alphaTest ?? 0;
+      const normalScale = normalMap ? mt.normalScale.toArray() : [1, 1];
+      if ((map || normalMap) && !o.geometry.attributes.uv) throw new Error(`lod: mesh '${o.name}' has a texture (${name}) but no UVs`);
+      const key = [name, map?.uuid, normalMap?.uuid, normalScale.join(','), alphaTest].join('|');
+      const group = byMat.get(key) ?? byMat.set(key, { name, map, normalMap, normalScale, alphaTest, meshes: [] }).get(key);
+      group.meshes.push(o);
     });
     if (!byMat.size) throw new Error(`lod: level ${l} (${root.name || 'the model'}) has no meshes`);
-    return [...byMat].map(([name, meshes]) => ({ name, geometry: merge(meshes, inv) }));
+    return [...byMat.values()].map(({ meshes, ...g }) => ({ ...g, geometry: merge(meshes, inv, !!(g.map || g.normalMap)) }));
   });
 }
 
-// Meshes → one indexed geometry in the model's frame: position, normal and (when any mesh has them) colour.
-function merge(meshes, inv) {
+// Meshes → one indexed geometry in the model's frame: position, normal, (when any mesh has them) colour, and uv when textured.
+function merge(meshes, inv, textured = false) {
   let nv = 0, ni = 0;
   for (const m of meshes) { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
   const colors = meshes.some(m => m.geometry.attributes.color);
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = colors ? new Float32Array(nv * 3).fill(1) : null;
-  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), uv = textured ? new Float32Array(nv * 2) : null;
   const v = new THREE.Vector3(), mm = new THREE.Matrix4(), nm = new THREE.Matrix3();
   let ov = 0, oi = 0, normals = true;
   for (const m of meshes) {
-    const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, I = g.index;
+    const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, U = g.attributes.uv, I = g.index;
+    if (uv) for (let i = 0; i < P.count; i++) { uv[(ov + i) * 2] = U.getX(i); uv[(ov + i) * 2 + 1] = U.getY(i); }
     mm.multiplyMatrices(inv, m.matrixWorld); nm.getNormalMatrix(mm);
     if (!N) normals = false;
     for (let i = 0, o = ov * 3; i < P.count; i++, o += 3) {
@@ -61,6 +68,7 @@ function merge(meshes, inv) {
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   if (col) out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   if (!normals) out.computeVertexNormals();
   out.computeBoundingSphere();
@@ -87,12 +95,12 @@ function buildLevels({ asset, distances, band, compiler, max, shadowLevels, rece
   const windows = lodWindows(distances, band), object = new THREE.Group();
   object.name = 'lod';
   let radius = 0;
-  const levels = parts.map((list, l) => list.map(({ name, geometry }) => {
+  const levels = parts.map((list, l) => list.map(({ name, geometry, map, normalMap, normalScale, alphaTest }) => {
     const n = geometry.attributes.position.count, w = windows[l], a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { a[i * 3] = l ? w.in : 0; a[i * 3 + 1] = w.out; a[i * 3 + 2] = band; }
     geometry.setAttribute('lhLod', new THREE.BufferAttribute(a, 3));
     if (l === 0) radius = Math.max(radius, geometry.boundingSphere.center.length() + geometry.boundingSphere.radius);
-    const material = compiler.get(name, { instanced: true, vertexColors: !!geometry.attributes.color, receiveShadow, lodFade: true });
+    const material = compiler.get(name, { instanced: true, vertexColors: !!geometry.attributes.color, receiveShadow, lodFade: true, map, normalMap, normalScale, alphaTest });
     const inst = createInstances({ geometry, material, max, castShadow: l < shadowLevels, receiveShadow });
     inst.mesh.customDepthMaterial = compiler.depth(material); // the shadow fades with its level
     inst.mesh.name = `lod${l}:${name}`;

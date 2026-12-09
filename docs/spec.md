@@ -9,6 +9,7 @@ Amended 2026-10-26: §5.6 Audio, [H-1]–[H-7] (buses, voices, cues, contact sou
 Amended 2026-10-26: [H-6] clarification (powertrain `blip`, `bite`, turbo clutch capacity). Built in 0.14.1. [M-11] clarification (wet coverage, mud and wet gloss, matted fur). Built in 0.15.0.
 Amended 2026-10-26: debug panels, §7.3 [D-8]–[D-12], with clarifications under [D-1], [D-3] and [D-7]. Built in 0.16.0.
 Amended 2026-11-01: distance level of detail, §6.4 [A-12]–[A-18], and the `LOD_FADE` feature under [M-11] (from Rally R19). Built in 0.17.0.
+Amended 2026-12-09: textured levels, §6.4 [A-19]: levels keep their UVs, base-colour and normal maps, and alpha cutout, so a level can be a baked mesh or crossed billboards (from the glb-author master → LOD pipeline).
 
 Lion Hawk is an opinionated 3D web physics engine for browser games.
 
@@ -564,6 +565,17 @@ requirements lift that game code into the engine.
   for shadows cast into view) always kept. The cone is what keeps zoom affordable: at 4× the levels reach four times as
   far, but only through the narrow field of view. It refills when the view direction has turned more than half the
   margin since the last refill. `cone: false` turns it off (a game whose camera spins faster than refills can follow).
+- **[A-19] Textured levels.** A level may be textured: a mesh with baked base-colour and normal maps, or, as the last
+  level, crossed billboards (two or three quads through the model's centre, a cutout texture of the model on each).
+  - The compiler takes three more options from a loaded glTF material, in `apply()` and in the levels: `normalMap`
+    (with the loader's `normalScale`), and `alphaTest` (glTF `alphaMode: MASK`, cutoff `alphaCutoff`). A material with
+    `alphaTest` above 0 draws both sides, whatever `look.side` says: a billboard is seen from behind half the time. They
+    are part of the material's cache key, like `map` ([M-11]).
+  - The depth twin of a cutout material carries its `map` and `alphaTest`, so the shadow has the cutout's shape.
+  - `lodLevels` groups a level's meshes by material and textures (name, `map`, `normalMap`, `alphaTest`) and keeps
+    `uv` when the group has a texture. A textured mesh without UVs throws, naming the mesh.
+  - Making the levels stays outside the engine (the bake does not generate them, [A-12]): the glb-author skill builds a
+    master and derives `lod0`…`lod3` from it.
 - *Deferred:* LOD for entities drawn by view sync (`draw: 'instanced'` and object-drawn models), so a `model:<key>`
   entity with levels fades without game code; and bake-generated levels ([A-12]).
 

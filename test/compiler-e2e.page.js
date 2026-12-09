@@ -188,3 +188,29 @@ window.lhLod = tier => {
   r.done();
   return out;
 };
+
+// Textured levels on the GPU (A-19): lod0 a box with a red base-colour map and a flat normal map; lod1 one billboard card
+// with a cutout map, its left half green and opaque, its right half transparent. The card must cut away its right half:
+// the same card with the whole texture opaque covers about twice as many pixels. No shader errors with uv, maps and LOD_FADE.
+window.lhLodTextured = tier => {
+  const r = rig(tier), { mc, scene } = r, root = new THREE.Group();
+  const tex = (w, h, rgba) => { const t = new THREE.DataTexture(new Uint8Array(rgba), w, h); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+  const red = tex(1, 1, [255, 0, 0, 255]), flat = tex(1, 1, [128, 128, 255, 255]), card = tex(2, 1, [0, 255, 0, 255, 0, 255, 0, 0]);
+  const lod0 = new THREE.Group(); lod0.name = 'lod0'; root.add(lod0);
+  const body = new THREE.MeshStandardMaterial({ map: red, normalMap: flat }); body.name = 'testBare';
+  lod0.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), body));
+  const lod1 = new THREE.Group(); lod1.name = 'lod1'; root.add(lod1);
+  const cut = new THREE.MeshStandardMaterial({ map: card, alphaTest: 0.5 }); cut.name = 'testBare';
+  lod1.add(new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), cut));
+  const L = createLodInstances({ asset: { scene: root }, distances: [4, 20], band: 1, compiler: mc, max: 1, shadowLevels: 2 });
+  scene.add(L.object);
+  const q = new THREE.Quaternion(), at = new THREE.Vector3();
+  const count = px => { let red = 0, green = 0; for (let i = 0; i < px.length; i += 4) { if (px[i] > 60 && px[i + 1] < 40) red++; else if (px[i + 1] > 60 && px[i] < 40) green++; } return { red, green }; };
+  const at4 = scale => { mc.eye.value.set(0, 0, 4, scale); L.begin(); L.add(at, q, 1); L.commit(); return count(r.shot()); };
+  const near = at4(0.5), cutFar = at4(2);
+  card.image.data.set([0, 255, 0, 255], 4); card.needsUpdate = true;  // now the whole card is opaque
+  const fullFar = at4(2);
+  const out = { near, cutFar, fullFar, errors: r.errors };
+  r.done();
+  return out;
+};

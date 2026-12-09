@@ -45,6 +45,15 @@ for (const tier of ['physical', 'standard', 'lambert']) {
     assert.ok(r.far.green > all * 0.9 && r.far.red === 0, `far ${JSON.stringify(r.far)}`);
     assert.equal(r.gone.red + r.gone.green, 0);
   });
+  test(`${tier}: a textured level draws its map and normal map, and a cutout billboard level cuts away its transparent half (A-19)`, async t => {
+    if (skip) return t.skip(skip);
+    const r = await page.evaluate(tr => window.lhLodTextured(tr), tier);
+    assert.deepEqual(r.errors, []);
+    assert.ok(r.near.red > 200 && r.near.green === 0, `near: the red-textured box ${JSON.stringify(r.near)}`);
+    assert.ok(r.fullFar.green > 200 && r.fullFar.red === 0, `far: the opaque card ${JSON.stringify(r.fullFar)}`);
+    const k = r.cutFar.green / r.fullFar.green;
+    assert.ok(k > 0.4 && k < 0.6, `the cutout keeps about half the card (${r.cutFar.green} of ${r.fullFar.green})`);
+  });
   test(`${tier}: every feature compiles; more paint and coverage users add no programs (M-11, M-13)`, async t => {
     if (skip) return t.skip(skip);
     const r = await page.evaluate(tr => window.lhCompileAll(tr), tier);
