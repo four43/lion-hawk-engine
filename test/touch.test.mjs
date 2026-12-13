@@ -175,6 +175,24 @@ test('2e: origin centre: a fixed pad deflects from its centre at once and is nev
   assert.throws(() => bindStick(s.engine, { root: base, base, x: ['steer', 1], origin: 'middle', doc: s.document }), /origin must be 'thumb' or 'centre'/);
 });
 
+test('stay: y keeps its value and knob offset on release while x springs back; needs a centre origin (#142)', () => {
+  const s = setup();
+  const base = s.document.createElement('div'), knob = s.document.createElement('div'); base.appendChild(knob); s.document.body.appendChild(base);
+  base.getBoundingClientRect = () => ({ left: 100, top: 200, width: 132, height: 132, right: 232, bottom: 332, x: 100, y: 200 }); // centre (166, 266)
+  const h = bindStick(s.engine, { root: base, base, knob, origin: 'centre', x: ['steer', 1], y: ['throttle', -1], radius: () => 50, deadZone: 0, edge: 0, stay: 'y', doc: s.document });
+  s.ev(base, 'pointerdown', 1, 166, 241); s.ev(s.window, 'pointermove', 1, 176, 241); // 25 px up, 10 px right
+  let v = s.v(); assert.ok(v.steer > 0); assert.ok(v.throttle < 0);
+  const held = v.throttle;
+  s.ev(s.window, 'pointerup', 1); v = s.v();
+  assert.equal(v.steer, 0); assert.equal(v.throttle, held);
+  assert.equal(knob.style.transform, 'translate(0px, -25px)');
+  s.ev(base, 'pointerdown', 2, 166, 291); v = s.v(); assert.equal(v.throttle, 0.5, 'a new touch moves the held axis'); // 25 px below
+  s.ev(s.window, 'pointerup', 2); v = s.v(); assert.equal(v.throttle, 0.5);
+  h.dispose(); v = s.v(); assert.equal(v.throttle, 0, 'dispose clears it');
+  assert.throws(() => bindStick(s.engine, { root: base, x: ['steer', 1], y: ['throttle', 1], stay: 'y', doc: s.document }), /stay needs origin 'centre'/);
+  assert.throws(() => bindStick(s.engine, { root: base, base, origin: 'centre', x: ['steer', 1], stay: 'z', doc: s.document }), /stay must be 'x' or 'y'/);
+});
+
 const WORLD = actions({ goX: axis({ pair: 'goZ' }), goZ: axis(), goBack: button() });
 const camMap = cam => ({ from: ['sx', 'sy'], to: (x, y, out) => {
   const m = Math.min(1, Math.hypot(x, y)), a = Math.atan2(x, y), w = cam.yaw - a;

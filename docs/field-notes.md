@@ -154,6 +154,7 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 | 139 | A view half's `frame` lost its `this` | Rally | done (menu-nav, 2026-10-18) |
 | 140 | The test machine's controllers reach browser tests | Rally, Tractor Pickup | done (menu-nav, 2026-10-18) |
 | 141 | `lion-hawk dev` can't serve a game that has its own server | Flight Sim | done (flight-sim port, 2026-12-13) |
+| 142 | A touch throttle lever springs back to zero | Flight Sim | done (flight-sim port, 2026-12-13) |
 
 ## Entries
 
@@ -937,4 +938,10 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 - **What happened:** Flight Sim's page loads its world manifest, terrain tiles, aircraft models and a tile worker from its own world server. `lion-hawk dev` serves only the page, baked models and PWA files, so everything else was a 404 and the game could not run under `dev`.
 - **Workaround:** None: two origins would need CORS on the world server and absolute URLs in the game.
 - **Engine change:** `game.config.js` `dev: { proxy: 'http://host:port' }`. Every request `dev` does not serve itself goes to that server with its method, headers and body; a proxy that is down gives 502.
+- **Status:** done (flight-sim port, 2026-12-13).
+
+### 142. A touch throttle lever springs back to zero: Flight Sim (port)
+- **What happened:** Flight Sim's left touch stick is rudder on x and the throttle lever on y. Every `bindStick` axis returns to 0 when the finger lifts, so the throttle went to idle each time the thumb left the stick.
+- **Workaround:** The game's old input code kept its own lever state outside the engine.
+- **Engine change:** `bindStick` `stay: 'x' | 'y'` (needs `origin: 'centre'`) keeps that axis's value and knob offset on release.
 - **Status:** done (flight-sim port, 2026-12-13).

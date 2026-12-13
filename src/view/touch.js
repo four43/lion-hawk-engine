@@ -2,10 +2,12 @@ import { mapper } from './mapPair.js';
 // Touch devices: a floating thumb stick (origin 'thumb') or a fixed pad deflecting from its centre (origin 'centre', #53) and hold buttons on pointer events -> named actions in per-source device layers (I-3: released on cancel/blur/hide).
 // map (#8, #81): x/y may target map.from's virtual names; the stick then writes map.to's world-frame actions, and update() re-applies them while held.
 // Moves/ups route by pointerId on the window (iOS does not reliably retarget captured moves); cancel and lostpointercapture are releases.
-export function bindStick(engine, { root, x, y, axis, base: adoptBase, knob: adoptKnob, surface, parent, radius = 70, edge = 24, deadZone = 0.1, source = 'stick', preventDefault = true, origin = 'thumb', map, doc, ignore = 'button, [data-lh-ui] *, [data-lh-hold], [data-lh-hold] *' }) {
+export function bindStick(engine, { root, x, y, axis, base: adoptBase, knob: adoptKnob, surface, parent, radius = 70, edge = 24, deadZone = 0.1, source = 'stick', preventDefault = true, origin = 'thumb', stay, map, doc, ignore = 'button, [data-lh-ui] *, [data-lh-hold], [data-lh-hold] *' }) {
   if (origin !== 'thumb' && origin !== 'centre') throw new Error("bindStick: origin must be 'thumb' or 'centre'");
   if (origin === 'centre' && !adoptBase) throw new Error("bindStick: origin 'centre' needs a base");
   const fixed = origin === 'centre'; // a fixed pad: never hidden, shown or moved
+  if (stay !== undefined && stay !== 'x' && stay !== 'y') throw new Error("bindStick: stay must be 'x' or 'y'");
+  if (stay && !fixed) throw new Error("bindStick: stay needs origin 'centre'"); // a lever (#142): one axis keeps its value and knob offset on release
   if (axis === 'x') y = undefined; else if (axis === 'y') x = undefined; // slider mode (#17): the other axis is never read or written
   if (!x && !y) throw new Error('bindStick: x or y required');
   surface ??= root; doc = doc ?? surface.ownerDocument; parent ??= doc.body; const win = doc.defaultView ?? globalThis.window;
@@ -15,11 +17,14 @@ export function bindStick(engine, { root, x, y, axis, base: adoptBase, knob: ado
   const prevTA = surface.style.touchAction; surface.style.touchAction = 'none';
   const out = {}; if (x) out[x[0]] = 0; if (y) out[y[0]] = 0; // reused every move
   const lay = map ? mapper(map, 'bindStick') : null;
-  let id = null, ox = 0, oy = 0, R = 70;
+  let id = null, ox = 0, oy = 0, R = 70, kx = 0, ky = 0, lx = 0, ly = 0; // k: knob px, l: last written values (for stay)
 
-  const write = (vx, vy) => { if (x) out[x[0]] = vx * x[1] + 0; if (y) out[y[0]] = vy * y[1] + 0; engine.input.device(lay ? lay(out) : out, source); }; // +0 normalises -0
+  const write = (vx, vy) => { lx = vx; ly = vy; if (x) out[x[0]] = vx * x[1] + 0; if (y) out[y[0]] = vy * y[1] + 0; engine.input.device(lay ? lay(out) : out, source); }; // +0 normalises -0
   const release = () => {
-    if (id === null) return; id = null; if (!fixed) base.hidden = true; knob.style.transform = ''; surface.removeAttribute('data-lh-active'); write(0, 0);
+    if (id === null) return; id = null; if (!fixed) base.hidden = true; surface.removeAttribute('data-lh-active');
+    if (stay === 'y') { knob.style.transform = `translate(0px, ${ky}px)`; write(0, ly); }
+    else if (stay === 'x') { knob.style.transform = `translate(${kx}px, 0px)`; write(lx, 0); }
+    else { knob.style.transform = ''; write(0, 0); }
   };
   const onDown = e => {
     if (id !== null) return;
@@ -37,7 +42,7 @@ export function bindStick(engine, { root, x, y, axis, base: adoptBase, knob: ado
     if (axis) { dx = Math.max(-R, Math.min(R, dx)); dy = Math.max(-R, Math.min(R, dy)); } // per-axis clamp
     else { const len = Math.hypot(dx, dy); if (len > R) { dx = dx / len * R; dy = dy / len * R; } }
     // the one per-move allocation: DOM style writes allocate anyway, so the transform string stays
-    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    kx = dx; ky = dy; knob.style.transform = `translate(${dx}px, ${dy}px)`;
     const nx = dx / R, ny = -dy / R;
     if (axis) { // dead zone on the one axis, rescaled to 0..1
       const n = axis === 'x' ? nx : ny, m = Math.abs(n);
