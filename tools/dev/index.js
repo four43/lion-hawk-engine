@@ -69,7 +69,8 @@ export async function dev({ game = '.', port = 8740, host = '0.0.0.0', log = con
   const isFile = file => existsSync(file) && statSync(file).isFile();
   // dev.proxy: a path dev does not serve goes to the game's own server (one origin for the page: a world server, an API)
   const proxy = (req, res) => {
-    const to = new URL(req.url, `${cfg.dev.proxy}/`);
+    const { pathname, search } = new URL(req.url, 'http://x'), to = new URL(cfg.dev.proxy); // path and query only: an absolute-form or //host URL never picks the host
+    to.pathname = to.pathname.replace(/\/+$/, '') + pathname; to.search = search;
     const up = http.request(to, { method: req.method, headers: { ...req.headers, host: to.host } }, r => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res); });
     up.on('error', err => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }); res.end(`dev proxy: ${err.message}`); });
     req.pipe(up);
