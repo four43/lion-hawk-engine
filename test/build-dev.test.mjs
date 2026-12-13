@@ -51,3 +51,36 @@ test('3d: a malformed URL gets 400 and a directory request 404, and the server k
   assert.equal(await get('/assets/models/'), 404);
   assert.equal(await get('/'), 200);
 });
+test('3d: dev.proxy — a path dev does not serve goes to the proxy (method, query, status, headers); dev\'s own paths stay local', async t => {
+  const target = http.createServer((req, res) => { res.writeHead(201, { 'content-type': 'text/plain', 'x-from': 'target' }).end(`proxied ${req.method} ${req.url}`); });
+  await new Promise(r => target.listen(0, '127.0.0.1', r)); t.after(() => target.close());
+  const game = copyFixture(), cfgFile = join(game, 'game.config.js');
+  writeFileSync(cfgFile, readFileSync(cfgFile, 'utf8').replace('export default {', `export default {\n  dev: { proxy: 'http://127.0.0.1:${target.address().port}' },`));
+  const d = await dev({ game, port: 0, host: '127.0.0.1', log: () => {} }); t.after(() => d.close());
+  const r = await fetch(new URL('/w/abc/world.json?x=1', d.url));
+  assert.equal(r.status, 201); assert.equal(r.headers.get('x-from'), 'target');
+  assert.equal(await r.text(), 'proxied GET /w/abc/world.json?x=1');
+  const posted = await fetch(new URL('/api', d.url), { method: 'POST', body: 'x' });
+  assert.equal(await posted.text(), 'proxied POST /api');
+  assert.equal((await fetch(new URL('manifest.webmanifest', d.url))).headers.get('x-from'), null, 'a PWA file is still dev\'s');
+  assert.equal((await fetch(new URL('sw.js', d.url))).status, 404, 'no service worker in dev, proxy or not');
+  const page = await until(async () => { const h = await (await fetch(d.url)).text(); return h.includes('globalThis.fixture') && h; });
+  assert.ok(page, 'the page is still dev\'s own');
+});
+test('3d: dev.proxy down — 502 with the reason, and dev keeps serving', async t => {
+  const game = copyFixture(), cfgFile = join(game, 'game.config.js');
+  writeFileSync(cfgFile, readFileSync(cfgFile, 'utf8').replace('export default {', `export default {\n  dev: { proxy: 'http://127.0.0.1:9' },`));
+  const d = await dev({ game, port: 0, host: '127.0.0.1', log: () => {} }); t.after(() => d.close());
+  const r = await fetch(new URL('/world.json', d.url));
+  assert.equal(r.status, 502); assert.match(await r.text(), /^dev proxy: /);
+  assert.equal((await fetch(d.url)).status, 200);
+});
+test('config: dev.proxy must be an http(s) URL; unknown dev keys throw; absent is null', async () => {
+  const { loadConfig } = await import('../tools/bake/config.js');
+  const game = copyFixture(), cfgFile = join(game, 'game.config.js'), base = readFileSync(cfgFile, 'utf8');
+  const withDev = s => writeFileSync(cfgFile, base.replace('export default {', `export default {\n  dev: ${s},`));
+  withDev(`{ proxy: 'ftp://x' }`); await assert.rejects(loadConfig(game), /'dev\.proxy' must be an http\(s\) URL/);
+  withDev(`{ prox: 'http://x' }`); await assert.rejects(loadConfig(game), /dev\.prox/);
+  withDev(`{ proxy: 'http://127.0.0.1:8732/' }`); assert.equal((await loadConfig(game)).dev.proxy, 'http://127.0.0.1:8732');
+  writeFileSync(cfgFile, base); assert.equal((await loadConfig(game)).dev.proxy, null);
+});

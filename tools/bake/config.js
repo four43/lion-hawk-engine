@@ -10,7 +10,8 @@ import { createHash } from 'node:crypto';
 export const importFresh = file => import(`${pathToFileURL(file).href}?v=${createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 12)}`);
 
 const KEYS = {
-  '': ['id', 'outEnv', 'bake', 'build', 'test'],
+  '': ['id', 'outEnv', 'bake', 'build', 'test', 'dev'],
+  dev: ['proxy'],
   bake: ['src', 'out', 'materials', 'rename', 'palette', 'paint', 'models', 'optimise', 'textures'],
   'bake.textures': ['format', 'quality', 'resize', 'mode'],
   'bake.rename': ['materials', 'nodes'],
@@ -74,6 +75,8 @@ export async function loadConfig(dir = '.') {
   const t = raw.test ?? {}; // lion-hawk test
   if (t.roots !== undefined && (!Array.isArray(t.roots) || !t.roots.every(r => typeof r === 'string'))) throw new Error(`config: 'test.roots' must be an array of paths`);
   if (t.game !== undefined && typeof t.game !== 'string') throw new Error(`config: 'test.game' must be a path`);
+  const dv = raw.dev ?? {}; // lion-hawk dev: proxy = the game's own server, for every path dev does not serve
+  if (dv.proxy !== undefined && !(typeof dv.proxy === 'string' && /^https?:\/\/[^/]+/.test(dv.proxy))) throw new Error(`config: 'dev.proxy' must be an http(s) URL`);
   const models = {};
   for (const [id, m] of Object.entries(b.models ?? {})) {
     const at = m.animTable === true ? { fps: 30, clips: null } : m.animTable ? { fps: m.animTable.fps ?? 30, clips: m.animTable.clips ?? null } : null;
@@ -94,5 +97,6 @@ export async function loadConfig(dir = '.') {
     },
     build: { entry: 'src/main.js', template: 'template.html', pwa: 'pwa', hooks: null, manifest: null, ...(raw.build ?? {}) },
     test: { dir: 'test', game: null, roots: null, zeroAlloc: false, ...(raw.test ?? {}) },
+    dev: { proxy: dv.proxy ? dv.proxy.replace(/\/+$/, '') : null },
   };
 }

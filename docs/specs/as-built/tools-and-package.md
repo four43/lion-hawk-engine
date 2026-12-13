@@ -101,7 +101,7 @@ The exports map has no entry for the dev server, the glyph script, the test runn
 | `bake({ game = '.', ids = [], check = false, log = console.log })` | `{ ok, baked, stale }` | [tools/bake/index.js:1-4; tools/bake/index.js:80] <!-- C-42 C-53 C-65 --> |
 | `bakeModel(cfg, registry, id, { file, rel, opts }, log)` | `{ id, sidecar, glb, anim, options }`, plus `lods` for a model with levels | [tools/bake/index.js:55; tools/bake/index.js:77] <!-- C-73 --> |
 | `sources(cfg)` | Map from id to `{ file, rel, opts }`. `opts` is the `bake.models` entry or `null`. | [tools/bake/index.js:30; tools/bake/index.js:37-41] <!-- C-49 --> |
-| `loadConfig(dir = '.')` | `dir`, `version`, `id`, `outEnv`, `bake`, `build`, `test` | [tools/bake/config.js:46; tools/bake/config.js:85-97] <!-- C-91 --> |
+| `loadConfig(dir = '.')` | `dir`, `version`, `id`, `outEnv`, `bake`, `build`, `test`, `dev` | [tools/bake/config.js:47; tools/bake/config.js:88-100] <!-- C-91 --> |
 | `build({ game = '.', out, env, mode = 'single', e2e = false, entry, log })` | `{ out, version, hash, files, sizes }`, plus `shared` in shared mode | [tools/build/index.js:4-9; tools/build/index.js:48; tools/build/index.js:112] <!-- C-164 C-232 --> |
 | `bundleGame(cfg, { entry, e2e = false })` | `{ js, needs }` | [tools/build/shared.js:32-39] <!-- C-233 --> |
 | `buildPack(cfg, { dir, base, needs, e2e = false })` | `{ imports, files }` | [tools/build/shared.js:41-42; tools/build/shared.js:69] <!-- C-238 --> |
@@ -114,7 +114,7 @@ The exports map has no entry for the dev server, the glyph script, the test runn
 | `runTests({ game = '.', visual = false, log })` | the exit code of `node --test` | [tools/test/index.js:22; tools/test/index.js:33] <!-- C-267 C-271 --> |
 | `release({ game = '.', bump = 'patch', out, env, log })` | exit code 0, or a thrown error | [tools/release/index.js:19; tools/release/index.js:39] <!-- C-279 C-281 --> |
 | `bumpVersion(v, bump)` | the new `x.y.z` version string | [tools/release/index.js:13-17] <!-- C-277 --> |
-| `dev({ game = '.', port = 8740, host = '0.0.0.0', log })` | `{ url, port, close }` | [tools/dev/index.js:17; tools/dev/index.js:83-84] <!-- C-195 --> |
+| `dev({ game = '.', port = 8740, host = '0.0.0.0', log })` | `{ url, port, close }` | [tools/dev/index.js:18; tools/dev/index.js:92-93] <!-- C-195 --> |
 | `dedupe({ root, packages })` | esbuild plugin | [tools/dedupe.js:4] <!-- C-194 --> |
 | `animTable(doc, model, rows, { fps = 30, clips = null })` | `{ v, fps, parts, clips }` | [tools/bake/animTable.js:35-39] <!-- C-133 --> |
 | `massOf(colliders, density)` | `{ mass, com, inertia, frame }` | [tools/bake/mass.js:67] <!-- C-126 --> |
@@ -291,14 +291,14 @@ The exports map has no entry for the dev server, the glyph script, the test runn
 - **B-164** `compressTextures` removes the temporary directory. `compressTextures` then adds the `KHR_texture_basisu` extension as required. [tools/bake/textures.js:36-37] <!-- C-251 -->
 - **B-165** A test pins that `ktx2` with `toktx` writes `KHR_texture_basisu` textures. The test is skipped when `toktx` is not installed. [test/bake-textures.test.mjs:44] <!-- C-252 -->
 - **B-166** A test pins that changing the textures setting makes `bake --check` report `bake options changed`. A committed bake without a textures key stays current. [test/bake-textures.test.mjs:27] <!-- C-253 -->
-- **B-167** If `bake.textures.format` is not `'webp'` or `'ktx2'`, `loadConfig` throws `config: 'bake.textures.format' must be 'webp' or 'ktx2'`. [tools/bake/config.js:56-58; test/bake-textures.test.mjs:35] <!-- C-242 -->
-- **B-168** If `bake.textures.quality` is set, it must be an integer from 1 to 100. Else `loadConfig` throws `config: 'bake.textures.quality' must be an integer in 1..100`. [tools/bake/config.js:59; test/bake-textures.test.mjs:35] <!-- C-242 -->
-- **B-169** If `bake.textures.mode` is set for a format other than `ktx2`, `loadConfig` throws `config: 'bake.textures.mode' is for ktx2 only`. The mode must be `'etc1s'` or `'uastc'`. [tools/bake/config.js:60-61; test/bake-textures.test.mjs:35] <!-- C-243 -->
-- **B-170** `bake.textures.resize` must be `[width, height]` with two positive integers, or `'nearest-pot'`, `'ceil-pot'` or `'floor-pot'`. [tools/bake/config.js:62-63] <!-- C-243 -->
+- **B-167** If `bake.textures.format` is not `'webp'` or `'ktx2'`, `loadConfig` throws `config: 'bake.textures.format' must be 'webp' or 'ktx2'`. [tools/bake/config.js:57-59; test/bake-textures.test.mjs:35] <!-- C-242 -->
+- **B-168** If `bake.textures.quality` is set, it must be an integer from 1 to 100. Else `loadConfig` throws `config: 'bake.textures.quality' must be an integer in 1..100`. [tools/bake/config.js:60; test/bake-textures.test.mjs:35] <!-- C-242 -->
+- **B-169** If `bake.textures.mode` is set for a format other than `ktx2`, `loadConfig` throws `config: 'bake.textures.mode' is for ktx2 only`. The mode must be `'etc1s'` or `'uastc'`. [tools/bake/config.js:61-62; test/bake-textures.test.mjs:35] <!-- C-243 -->
+- **B-170** `bake.textures.resize` must be `[width, height]` with two positive integers, or `'nearest-pot'`, `'ceil-pot'` or `'floor-pot'`. [tools/bake/config.js:63-64] <!-- C-243 -->
 
 ### Bake: aero
-- **B-171** If `bake.models.<id>.aero` is set, it must be true or false. Else `loadConfig` throws `config: 'bake.models.<id>.aero' must be true or false`. [tools/bake/config.js:83] <!-- C-254 -->
-- **B-172** The normalised model entry has an `aero` key only when `aero` is true, so the option hashes of other models stay the same. [tools/bake/config.js:82; test/bake-aero.test.mjs:42] <!-- C-254 -->
+- **B-171** If `bake.models.<id>.aero` is set, it must be true or false. Else `loadConfig` throws `config: 'bake.models.<id>.aero' must be true or false`. [tools/bake/config.js:86] <!-- C-254 -->
+- **B-172** The normalised model entry has an `aero` key only when `aero` is true, so the option hashes of other models stay the same. [tools/bake/config.js:85; test/bake-aero.test.mjs:42] <!-- C-254 -->
 - **B-173** If a model sets `aero` true, `bakeModel` adds `sidecar.aero` from `aeroOf` over the parts of the model. [tools/bake/index.js:68; test/bake-aero.test.mjs:21] <!-- C-255 -->
 - **B-174** `aeroOf` puts each triangle of each part, in body space, into the bucket of the nearest of 26 directions. The directions are the faces, edges and corners of a cube. [tools/bake/aero.js:1-4; tools/bake/aero.js:7-8; tools/bake/aero.js:19-26] <!-- C-256 -->
 - **B-175** Each non-empty bucket becomes one panel `{ part, a, n, c }`. The panel has the total area, the area-weighted unit normal and the area-weighted centroid, rounded to 6 decimals. [tools/bake/aero.js:27-34] <!-- C-256 -->
@@ -357,8 +357,8 @@ The exports map has no entry for the dev server, the glyph script, the test runn
 - **B-202** Tests pin that a shared-mode page boots in Chromium from the pack and that two games load the same engine URLs. A test also pins that the page holds no engine copy. [test/build-shared.test.mjs:37; test/build-shared.test.mjs:86] <!-- C-241 -->
 
 ### Build: web manifest
-- **B-203** If `build.manifest` is set, its `name` must be a non-empty string, else `loadConfig` throws `config: 'build.manifest.name' must be a non-empty string`. [tools/bake/config.js:66-68; test/build-manifest.test.mjs:43] <!-- C-260 -->
-- **B-204** The `display` value, if set, must be `fullscreen`, `standalone`, `minimal-ui` or `browser`. The values `shortName`, `themeColor`, `backgroundColor`, `icon` and `orientation`, if set, must be strings. [tools/bake/config.js:69-71; test/build-manifest.test.mjs:43] <!-- C-260 -->
+- **B-203** If `build.manifest` is set, its `name` must be a non-empty string, else `loadConfig` throws `config: 'build.manifest.name' must be a non-empty string`. [tools/bake/config.js:67-69; test/build-manifest.test.mjs:43] <!-- C-260 -->
+- **B-204** The `display` value, if set, must be `fullscreen`, `standalone`, `minimal-ui` or `browser`. The values `shortName`, `themeColor`, `backgroundColor`, `icon` and `orientation`, if set, must be strings. [tools/bake/config.js:70-72; test/build-manifest.test.mjs:43] <!-- C-260 -->
 - **B-205** If `build.manifest` is set and the PWA directory has `manifest.webmanifest`, `build` throws `build: pwa/manifest.webmanifest and build.manifest both make the manifest: keep one`. [tools/build/index.js:73-74; test/build-manifest.test.mjs:43] <!-- C-261 -->
 - **B-206** If `build.manifest.icon` is set, `build` resolves it against the game directory and uses its file name in the web manifest. [tools/build/index.js:76-79] <!-- C-262 -->
 - **B-207** If the icon does not exist, `build` throws `build: build.manifest.icon '<icon>' does not exist`. `build` copies the icon to the output root unless the PWA directory has a file of the same name. [tools/build/index.js:78; tools/build/index.js:80; test/build-manifest.test.mjs:43] <!-- C-262 -->
@@ -376,24 +376,26 @@ The exports map has no entry for the dev server, the glyph script, the test runn
 - **B-131** The plugin marks its own resolve calls with `pluginData` `lion-hawk-dedupe` and skips them, so it does not loop. If the resolve returns errors, the plugin returns them. [tools/dedupe.js:3; tools/dedupe.js:11-13] <!-- C-193 -->
 
 ### Dev server
-- **B-132** `dev` loads game.config.js by path and loads the hooks. The hook context has `out` null, `e2e` true and `dev` true. [tools/dev/index.js:18-20] <!-- C-196 -->
-- **B-133** Until the first build ends, the dev server serves `<!doctype html><p>lion-hawk dev: building…</p>` plus the reload script. [tools/dev/index.js:15; tools/dev/index.js:21] <!-- C-197 -->
-- **B-134** `dev` creates an esbuild context on `build.entry` with bundling, ES module format, an inline sourcemap and no file output. The context has a `.json` loader, the dedupe plugin and an end-of-build plugin. `dev` then starts the watch. [tools/dev/index.js:30-41] <!-- C-198 -->
-- **B-135** When a build ends with errors, `dev` logs `dev: build failed: <first error>` and keeps the old page. Otherwise `dev` stores the bundle, renders the page and logs `dev: rebuilt`. If the render throws, `dev` logs `dev: <message>`. [tools/dev/index.js:34-38] <!-- C-199 -->
-- **B-136** `dev` renders the page by filling the template and running `hooks.beforePage` then `hooks.page`. `dev` adds the reload script before `</body>`, or at the end, and tells every connected client to reload. [tools/dev/index.js:22-29] <!-- C-200 -->
-- **B-137** A template edit triggers a new render and a reload. [tools/dev/index.js:43; test/build-dev.test.mjs:39] <!-- C-201 -->
-- **B-138** `dev` watches the model source directory only if `bake.materials` is set and the directory exists. `dev` reacts only to `.glb` and `.gltf` changes that carry a file name. [tools/dev/index.js:44-49] <!-- C-202 -->
-- **B-139** `dev` waits 100 ms after the last source change and maps each changed file name to a model id. `dev` ignores files that map to no id. [tools/dev/index.js:46-56] <!-- C-203 -->
-- **B-140** `dev` re-bakes only the mapped ids with `bake`, then reloads the clients. A test pins that a model edit re-bakes and reloads. [tools/dev/index.js:57; test/build-dev.test.mjs:18] <!-- C-203 -->
-- **B-141** `dev` runs re-bakes one at a time through a promise chain, because two concurrent `bake` calls lose the update of one model. A re-bake error is logged as `dev: <message>`. [tools/dev/index.js:47; tools/dev/index.js:53-59] <!-- C-204 -->
-- **B-142** The dev server answers `/lh-reload` with an event stream that starts with `: hi`. It answers `/` and `/index.html` with the page. [tools/dev/index.js:71-75] <!-- C-205 -->
-- **B-143** The dev server answers `/assets/models/<file>` from `<bake.out>/models/<file>`. The server checks the `/assets/models/` prefix first. Any other path whose file name is `sw.js` gets 404. The server serves the rest from the `build.pwa` directory by file name. [tools/dev/index.js:76-78; test/build-dev.test.mjs:18] <!-- C-205 -->
-- **B-144** If the request URL cannot be decoded, the dev server answers 400. If the file is missing or is not a file (for example a directory), the server answers 404 with no body. The server keeps running. [tools/dev/index.js:63-70; test/build-dev.test.mjs:46] <!-- C-206 -->
-- **B-145** The dev server sends status 200 with a content type from the file extension and `cache-control` `no-store`. If the extension is unknown, the content type is `application/octet-stream`. [tools/dev/index.js:13-14; tools/dev/index.js:66; tools/dev/index.js:75] <!-- C-207 -->
-- **B-146** For `/assets/models/` and PWA files, the dev server uses only the file name of the request path, so the server serves no subdirectory. [tools/dev/index.js:76; tools/dev/index.js:78] <!-- C-209 -->
-- **B-147** `dev` listens on the given port and host. The returned `port` is the real port, so port 0 works. The URL uses `localhost` when the host is `0.0.0.0`. `dev` logs `dev: <id> at <url>`. [tools/dev/index.js:80-82] <!-- C-210 -->
-- **B-148** `close()` stops the re-bake timer and the file watchers and ends the reload streams. `close()` also disposes the esbuild context and closes the server and its connections. [tools/dev/index.js:85-91] <!-- C-211 -->
-- **B-149** `dev` serves no service worker and does not bake at start. The server serves the baked files that exist. [tools/dev/index.js:1-3; tools/dev/index.js:17-82; tools/dev/index.js:77; test/build-dev.test.mjs:18] <!-- C-212 -->
+- **B-132** `dev` loads game.config.js by path and loads the hooks. The hook context has `out` null, `e2e` true and `dev` true. [tools/dev/index.js:19-21] <!-- C-196 -->
+- **B-133** Until the first build ends, the dev server serves `<!doctype html><p>lion-hawk dev: building…</p>` plus the reload script. [tools/dev/index.js:16; tools/dev/index.js:22] <!-- C-197 -->
+- **B-134** `dev` creates an esbuild context on `build.entry` with bundling, ES module format, an inline sourcemap and no file output. The context has a `.json` loader, the dedupe plugin and an end-of-build plugin. `dev` then starts the watch. [tools/dev/index.js:31-42] <!-- C-198 -->
+- **B-135** When a build ends with errors, `dev` logs `dev: build failed: <first error>` and keeps the old page. Otherwise `dev` stores the bundle, renders the page and logs `dev: rebuilt`. If the render throws, `dev` logs `dev: <message>`. [tools/dev/index.js:35-39] <!-- C-199 -->
+- **B-136** `dev` renders the page by filling the template and running `hooks.beforePage` then `hooks.page`. `dev` adds the reload script before `</body>`, or at the end, and tells every connected client to reload. [tools/dev/index.js:23-30] <!-- C-200 -->
+- **B-137** A template edit triggers a new render and a reload. [tools/dev/index.js:44; test/build-dev.test.mjs:39] <!-- C-201 -->
+- **B-138** `dev` watches the model source directory only if `bake.materials` is set and the directory exists. `dev` reacts only to `.glb` and `.gltf` changes that carry a file name. [tools/dev/index.js:45-50] <!-- C-202 -->
+- **B-139** `dev` waits 100 ms after the last source change and maps each changed file name to a model id. `dev` ignores files that map to no id. [tools/dev/index.js:47-57] <!-- C-203 -->
+- **B-140** `dev` re-bakes only the mapped ids with `bake`, then reloads the clients. A test pins that a model edit re-bakes and reloads. [tools/dev/index.js:58; test/build-dev.test.mjs:18] <!-- C-203 -->
+- **B-141** `dev` runs re-bakes one at a time through a promise chain, because two concurrent `bake` calls lose the update of one model. A re-bake error is logged as `dev: <message>`. [tools/dev/index.js:48; tools/dev/index.js:54-60] <!-- C-204 -->
+- **B-142** The dev server answers `/lh-reload` with an event stream that starts with `: hi`. It answers `/` and `/index.html` with the page. [tools/dev/index.js:80-84] <!-- C-205 -->
+- **B-143** Any path whose file name is `sw.js` gets 404. The dev server answers `/assets/models/<file>` from `<bake.out>/models/<file>`, and every other path from the `build.pwa` directory by file name. [tools/dev/index.js:85-87; test/build-dev.test.mjs:18] <!-- C-205 -->
+- **B-373** With `dev.proxy` set, a request for a file that `/assets/models/` or the `build.pwa` directory does not hold goes to `<proxy><path>?<query>` with the same method, headers (`host` set to the proxy's) and body; the proxy's status, headers and body come back unchanged. If the proxy cannot be reached, the dev server answers 502 with `dev proxy: <error>` and keeps running. [tools/dev/index.js:69-76; tools/dev/index.js:87-88; test/build-dev.test.mjs:54-77]
+- **B-374** `dev.proxy`, if set, must be an `http://` or `https://` URL, else `loadConfig` throws `config: 'dev.proxy' must be an http(s) URL`. `loadConfig` returns `dev.proxy` without trailing slashes, or `null`. [tools/bake/config.js:78-79; tools/bake/config.js:100; test/build-dev.test.mjs:78-86]
+- **B-144** If the request URL cannot be decoded, the dev server answers 400. If the file is missing or is not a file (for example a directory), the server answers 404 with no body. The server keeps running. [tools/dev/index.js:64-79; test/build-dev.test.mjs:46] <!-- C-206 -->
+- **B-145** The dev server sends status 200 with a content type from the file extension and `cache-control` `no-store`. If the extension is unknown, the content type is `application/octet-stream`. [tools/dev/index.js:14-15; tools/dev/index.js:67; tools/dev/index.js:84] <!-- C-207 -->
+- **B-146** For `/assets/models/` and PWA files, the dev server uses only the file name of the request path, so the server serves no subdirectory. [tools/dev/index.js:85; tools/dev/index.js:87] <!-- C-209 -->
+- **B-147** `dev` listens on the given port and host. The returned `port` is the real port, so port 0 works. The URL uses `localhost` when the host is `0.0.0.0`. `dev` logs `dev: <id> at <url>`. [tools/dev/index.js:89-91] <!-- C-210 -->
+- **B-148** `close()` stops the re-bake timer and the file watchers and ends the reload streams. `close()` also disposes the esbuild context and closes the server and its connections. [tools/dev/index.js:94-100] <!-- C-211 -->
+- **B-149** `dev` serves no service worker and does not bake at start. The server serves the baked files that exist. [tools/dev/index.js:1-4; tools/dev/index.js:18-91; tools/dev/index.js:86; test/build-dev.test.mjs:18] <!-- C-212 -->
 
 ### Test command
 - **B-215** `runTests` loads game.config.js if `game` is a string. The test directory is `test.dir` resolved against the game directory. `runTests` includes the directory only if it exists. [tools/test/index.js:22-25] <!-- C-267 -->
@@ -406,8 +408,8 @@ The exports map has no entry for the dev server, the glyph script, the test runn
 - **B-222** `runTests` logs `test: <id> (with @visual)` or `test: <id> (@visual skipped)`. [tools/test/index.js:30] <!-- C-271 -->
 - **B-223** `runTests` passes the child output through and resolves with the child exit code, or 1 if there is none. `runTests` removes the temporary directory. [tools/test/index.js:33-34] <!-- C-271 -->
 - **B-224** Tests pin that `lion-hawk test` runs the game tests and the three engine checks. It skips `@visual` tests, runs them with `--visual`, and exits 1 for a failing test. [test/cli-test-release.test.mjs:28; test/cli-test-release.test.mjs:34] <!-- C-272 -->
-- **B-225** If `test.roots` is set and is not an array of strings, `loadConfig` throws `config: 'test.roots' must be an array of paths`. [tools/bake/config.js:75] <!-- C-274 -->
-- **B-226** If `test.game` is set and is not a string, `loadConfig` throws `config: 'test.game' must be a path`. [tools/bake/config.js:76] <!-- C-274 -->
+- **B-225** If `test.roots` is set and is not an array of strings, `loadConfig` throws `config: 'test.roots' must be an array of paths`. [tools/bake/config.js:76] <!-- C-274 -->
+- **B-226** If `test.game` is set and is not a string, `loadConfig` throws `config: 'test.game' must be a path`. [tools/bake/config.js:77] <!-- C-274 -->
 
 ### Release command
 - **B-227** If `--bump` is not `patch`, `minor` or `major`, `release` throws a `UsageError`: `release: --bump must be patch, minor or major`. The CLI then exits 2. [tools/release/index.js:12; tools/release/index.js:20; test/cli-test-release.test.mjs:58] <!-- C-275 -->
@@ -442,8 +444,8 @@ The exports map has no entry for the dev server, the glyph script, the test runn
 | Collider shapes | `box`, `sphere`, `capsule`, `cylinder`, `hull`, `mesh` | [tools/bake/conventions.js:3] <!-- C-94 --> |
 | Build hash | First 12 hex characters of a sha256 over the page HTML, each asset path and bytes, and each PWA file name and bytes except `sw.js`. The hash also covers each generated file name and bytes and, in shared mode, each pack file name. The hash changes when a baked model changes. | [tools/build/index.js:85-90; test/build-run.test.mjs:38; test/build-manifest.test.mjs:32] <!-- C-177 --> |
 | `ENGINE_VERSION` | The `version` field of the engine `package.json`, read when the module loads, in `tools/bake/index.js` and `tools/build/index.js`. | [tools/bake/index.js:20; tools/build/index.js:24] <!-- C-76 --> |
-| Game version | The `version` field of `package.json` in the game directory. It is `0.0.0` if the file or field is missing. | [tools/bake/config.js:53-54; test/bake-config.test.mjs:15] <!-- C-84 --> |
-| Dev content types | `.html`, `.js`, `.json`, `.glb` (model/gltf-binary), `.svg`, `.png`, `.jpg`, `.webmanifest` (application/manifest+json), `.mp3` (audio/mpeg) | [tools/dev/index.js:13-14] <!-- C-208 --> |
+| Game version | The `version` field of `package.json` in the game directory. It is `0.0.0` if the file or field is missing. | [tools/bake/config.js:54-55; test/bake-config.test.mjs:15] <!-- C-84 --> |
+| Dev content types | `.html`, `.js`, `.json`, `.glb` (model/gltf-binary), `.svg`, `.png`, `.jpg`, `.webmanifest` (application/manifest+json), `.mp3` (audio/mpeg) | [tools/dev/index.js:14-15] <!-- C-208 --> |
 | Glyph families | `xbox`, `ps`, `deck`, `generic`, `keys`, `pointer`, `touch`. Each maps to a Kenney folder and SVG names for the roles `confirm`, `back`, `menu`, `move`, `prev`, `next`. A family with no input for a role omits that role. | [tools/glyphs/build.mjs:4; tools/glyphs/build.mjs:8-16] <!-- C-214 --> |
 
 The config loader `importFresh(file)` imports the module with a query `?v=<first 12 hex of the sha256 of the file content>`. A changed file then loads again in the same process. [tools/bake/config.js:9-10] <!-- C-90 -->
@@ -464,7 +466,7 @@ The config loader `importFresh(file)` imports the module with a query `?v=<first
 | `--bump` | release | `'patch'` | [tools/cli.js:23] <!-- C-223 --> |
 
 ### game.config.js keys
-The allowed keys are: [tools/bake/config.js:12-26] <!-- C-81 -->
+The allowed keys are: [tools/bake/config.js:12-27] <!-- C-81 -->
 
 | Section | Allowed keys |
 | --- | --- |
@@ -483,36 +485,36 @@ The allowed keys are: [tools/bake/config.js:12-26] <!-- C-81 -->
 
 | Key | Default | Effect | Evidence |
 | --- | --- | --- | --- |
-| `id` | none, required | Game id. A non-empty string. | [tools/bake/config.js:52] <!-- C-83 --> |
-| `outEnv` | `null` | Name of the variable that holds the output directory. | [tools/bake/config.js:86; tools/build/out.js:8] <!-- C-88 C-188 --> |
-| `bake.src` | `'assets/models'` | Directory of model sources. | [tools/bake/config.js:88] <!-- C-88 --> |
-| `bake.out` | `'baked'` | Directory of baked output. | [tools/bake/config.js:88] <!-- C-88 --> |
-| `bake.materials` | `null` | Module whose default export is the material registry. Required by `bake`. | [tools/bake/config.js:88; tools/bake/index.js:47] <!-- C-88 C-50 --> |
-| `bake.palette` | `null` | `'vertex'` or absent. | [tools/bake/config.js:65; tools/bake/config.js:88] <!-- C-85 C-88 --> |
-| `bake.paint.base` | `'steel'` | Base material for `paint-*` colliders. | [tools/bake/config.js:89] <!-- C-88 --> |
-| `bake.rename` | empty maps | Global material and node renames. | [tools/bake/config.js:90] <!-- C-88 --> |
-| `bake.optimise` | `meshopt`, `quantize`, `weld`, `prune`, `dedupe` all true | A partial block overrides only the keys it names. | [tools/bake/config.js:91; test/bake-config.test.mjs:40] <!-- C-89 --> |
-| `bake.textures` | `null` | `{ format: 'webp' or 'ktx2', quality, resize, mode }`. A given block passes through unchanged. | [tools/bake/config.js:56-63; tools/bake/config.js:92] <!-- C-242 C-243 C-244 --> |
-| `bake.models.<id>.static` | false | With no col-* nodes, one welded mesh collider per part. | [tools/bake/config.js:80] <!-- C-86 --> |
-| `bake.models.<id>.keepTextures` | false | If true, the model skips the palette conversion and `prune` keeps all attributes. Without `bake.palette` set to `'vertex'`, textures stay either way. | [tools/bake/config.js:80; tools/bake/index.js:59; tools/bake/index.js:75] <!-- C-86 C-72 --> |
-| `bake.models.<id>.sockets` | `[]` | Required socket names. | [tools/bake/config.js:80; tools/bake/conventions.js:66] <!-- C-86 C-105 --> |
-| `bake.models.<id>.file` | `null` | Source file name in `bake.src`. | [tools/bake/config.js:80] <!-- C-86 C-46 --> |
-| `bake.models.<id>.colliders` | true (false only when set to false) | If false, the model has no colliders. | [tools/bake/config.js:81; tools/bake/index.js:61] <!-- C-86 C-77 --> |
-| `bake.models.<id>.animTable` | `null` | `true` gives `{ fps: 30, clips: null }`. An object gets `fps` default 30 and `clips` default null. | [tools/bake/config.js:79; test/bake-config.test.mjs:40] <!-- C-87 --> |
-| `bake.models.<id>.rename` | empty maps | Per-model renames. These override the global renames. | [tools/bake/config.js:81; tools/bake/index.js:58] <!-- C-86 C-67 --> |
-| `bake.models.<id>.aero` | absent (no aero block) | If true, the sidecar gets an aero block. The value must be true or false. | [tools/bake/config.js:82-83] <!-- C-254 --> |
-| `build.entry` | `'src/main.js'` | Bundle entry file. | [tools/bake/config.js:95] <!-- C-89 --> |
-| `build.template` | `'template.html'` | Page template with the `<!--APP-->` marker. | [tools/bake/config.js:95] <!-- C-89 --> |
-| `build.pwa` | `'pwa'` | Directory of PWA files. | [tools/bake/config.js:95] <!-- C-89 --> |
-| `build.hooks` | `null` | Module whose default export holds `beforePage` and `page` hooks. | [tools/bake/config.js:95; tools/build/index.js:55] <!-- C-89 C-167 --> |
-| `build.manifest` | `null` | Settings for the generated web manifest. `name` is required. `display` defaults to `fullscreen`. | [tools/bake/config.js:66-72; tools/bake/config.js:95] <!-- C-89 C-260 --> |
+| `id` | none, required | Game id. A non-empty string. | [tools/bake/config.js:53] <!-- C-83 --> |
+| `outEnv` | `null` | Name of the variable that holds the output directory. | [tools/bake/config.js:89; tools/build/out.js:8] <!-- C-88 C-188 --> |
+| `bake.src` | `'assets/models'` | Directory of model sources. | [tools/bake/config.js:91] <!-- C-88 --> |
+| `bake.out` | `'baked'` | Directory of baked output. | [tools/bake/config.js:91] <!-- C-88 --> |
+| `bake.materials` | `null` | Module whose default export is the material registry. Required by `bake`. | [tools/bake/config.js:91; tools/bake/index.js:47] <!-- C-88 C-50 --> |
+| `bake.palette` | `null` | `'vertex'` or absent. | [tools/bake/config.js:66; tools/bake/config.js:91] <!-- C-85 C-88 --> |
+| `bake.paint.base` | `'steel'` | Base material for `paint-*` colliders. | [tools/bake/config.js:92] <!-- C-88 --> |
+| `bake.rename` | empty maps | Global material and node renames. | [tools/bake/config.js:93] <!-- C-88 --> |
+| `bake.optimise` | `meshopt`, `quantize`, `weld`, `prune`, `dedupe` all true | A partial block overrides only the keys it names. | [tools/bake/config.js:94; test/bake-config.test.mjs:40] <!-- C-89 --> |
+| `bake.textures` | `null` | `{ format: 'webp' or 'ktx2', quality, resize, mode }`. A given block passes through unchanged. | [tools/bake/config.js:57-64; tools/bake/config.js:95] <!-- C-242 C-243 C-244 --> |
+| `bake.models.<id>.static` | false | With no col-* nodes, one welded mesh collider per part. | [tools/bake/config.js:83] <!-- C-86 --> |
+| `bake.models.<id>.keepTextures` | false | If true, the model skips the palette conversion and `prune` keeps all attributes. Without `bake.palette` set to `'vertex'`, textures stay either way. | [tools/bake/config.js:83; tools/bake/index.js:59; tools/bake/index.js:75] <!-- C-86 C-72 --> |
+| `bake.models.<id>.sockets` | `[]` | Required socket names. | [tools/bake/config.js:83; tools/bake/conventions.js:66] <!-- C-86 C-105 --> |
+| `bake.models.<id>.file` | `null` | Source file name in `bake.src`. | [tools/bake/config.js:83] <!-- C-86 C-46 --> |
+| `bake.models.<id>.colliders` | true (false only when set to false) | If false, the model has no colliders. | [tools/bake/config.js:84; tools/bake/index.js:61] <!-- C-86 C-77 --> |
+| `bake.models.<id>.animTable` | `null` | `true` gives `{ fps: 30, clips: null }`. An object gets `fps` default 30 and `clips` default null. | [tools/bake/config.js:82; test/bake-config.test.mjs:40] <!-- C-87 --> |
+| `bake.models.<id>.rename` | empty maps | Per-model renames. These override the global renames. | [tools/bake/config.js:84; tools/bake/index.js:58] <!-- C-86 C-67 --> |
+| `bake.models.<id>.aero` | absent (no aero block) | If true, the sidecar gets an aero block. The value must be true or false. | [tools/bake/config.js:85-86] <!-- C-254 --> |
+| `build.entry` | `'src/main.js'` | Bundle entry file. | [tools/bake/config.js:98] <!-- C-89 --> |
+| `build.template` | `'template.html'` | Page template with the `<!--APP-->` marker. | [tools/bake/config.js:98] <!-- C-89 --> |
+| `build.pwa` | `'pwa'` | Directory of PWA files. | [tools/bake/config.js:98] <!-- C-89 --> |
+| `build.hooks` | `null` | Module whose default export holds `beforePage` and `page` hooks. | [tools/bake/config.js:98; tools/build/index.js:55] <!-- C-89 C-167 --> |
+| `build.manifest` | `null` | Settings for the generated web manifest. `name` is required. `display` defaults to `fullscreen`. | [tools/bake/config.js:67-73; tools/bake/config.js:98] <!-- C-89 C-260 --> |
 | `build.shared.base` | `'../lion-hawk/<ENGINE_VERSION>/'` | URL prefix of the pack in shared mode, relative to the page by default. It must end with `/`. | [tools/build/index.js:52-53] <!-- C-226 C-227 --> |
-| `build.out` | `'build'` | Output directory relative to the game directory, used when there is no `--out` and no `outEnv` variable. It must be a non-empty string. | [tools/bake/config.js:22; tools/bake/config.js:73; tools/build/out.js:8; test/bake-config.test.mjs:37] |
+| `build.out` | `'build'` | Output directory relative to the game directory, used when there is no `--out` and no `outEnv` variable. It must be a non-empty string. | [tools/bake/config.js:23; tools/bake/config.js:74; tools/build/out.js:8; test/bake-config.test.mjs:37] |
 | `build.shared.dir` | none | Pack directory in shared mode, resolved against the game directory. | [tools/build/index.js:54] <!-- C-226 C-228 --> |
-| `test.dir` | `'test'` | Directory of game tests, resolved against the game directory. | [tools/bake/config.js:96; tools/test/index.js:24] <!-- C-273 C-267 --> |
-| `test.game` | `null` | Module whose default export is the game, for the engine checks. | [tools/bake/config.js:76; tools/bake/config.js:96] <!-- C-273 C-274 --> |
-| `test.roots` | `null` | Paths for the `simPurity` check. | [tools/bake/config.js:75; tools/bake/config.js:96] <!-- C-273 C-274 --> |
-| `test.zeroAlloc` | false | If true, the engine checks include `zeroAlloc`. | [tools/bake/config.js:96; tools/test/index.js:20] <!-- C-273 C-269 --> |
+| `test.dir` | `'test'` | Directory of game tests, resolved against the game directory. | [tools/bake/config.js:99; tools/test/index.js:24] <!-- C-273 C-267 --> |
+| `test.game` | `null` | Module whose default export is the game, for the engine checks. | [tools/bake/config.js:77; tools/bake/config.js:99] <!-- C-273 C-274 --> |
+| `test.roots` | `null` | Paths for the `simPurity` check. | [tools/bake/config.js:76; tools/bake/config.js:99] <!-- C-273 C-274 --> |
+| `test.zeroAlloc` | false | If true, the engine checks include `zeroAlloc`. | [tools/bake/config.js:99; tools/test/index.js:20] <!-- C-273 C-269 --> |
 
 ### Other settings
 - The package is named `lion-hawk`, version 0.13.0, type `module`, and private. [package.json:2-3; package.json:5-6] <!-- C-22 -->
@@ -539,19 +541,19 @@ The allowed keys are: [tools/bake/config.js:12-26] <!-- C-81 -->
 | `build.manifest.icon` file missing | `build: build.manifest.icon '<icon>' does not exist` | [tools/build/index.js:78] <!-- C-262 --> |
 | Icon extension not supported | `build: build.manifest.icon must be .svg, .png, .webp, .jpg, .jpeg (got '<name>')` | [tools/build/page.js:29] <!-- C-265 --> |
 | `dedupe` without `root` | `dedupe: root required` | [tools/dedupe.js:5] <!-- C-194 --> |
-| Missing `game.config.js` | `config: no game.config.js in <dir>` | [tools/bake/config.js:48; test/bake-config.test.mjs:32] <!-- C-78 --> |
-| Default export not an object | `config: <file> has no default export object` | [tools/bake/config.js:50] <!-- C-79 --> |
-| Unknown key | `config: unknown key '<path>'` | [tools/bake/config.js:33; test/bake-config.test.mjs:26] <!-- C-80 --> |
-| Section not an object | `config: '<path>' must be an object` or `config: '<path>.<id>' must be an object`. `bake.models.*.animTable` may also be a boolean. | [tools/bake/config.js:35-42] <!-- C-82 --> |
-| `id` not a non-empty string | `config: 'id' must be a non-empty string` | [tools/bake/config.js:52] <!-- C-83 --> |
-| Bad `bake.palette` | `config: 'bake.palette' must be 'vertex' or absent (got <json>)` | [tools/bake/config.js:65] <!-- C-85 --> |
-| Bad `bake.textures.format` or `quality` | `config: 'bake.textures.format' must be 'webp' or 'ktx2'` or `config: 'bake.textures.quality' must be an integer in 1..100` | [tools/bake/config.js:58-59; test/bake-textures.test.mjs:35] <!-- C-242 --> |
-| Bad `bake.textures.mode` or `resize` | `config: 'bake.textures.mode' is for ktx2 only`, a mode error, or a resize error | [tools/bake/config.js:60-63] <!-- C-243 --> |
+| Missing `game.config.js` | `config: no game.config.js in <dir>` | [tools/bake/config.js:49; test/bake-config.test.mjs:32] <!-- C-78 --> |
+| Default export not an object | `config: <file> has no default export object` | [tools/bake/config.js:51] <!-- C-79 --> |
+| Unknown key | `config: unknown key '<path>'` | [tools/bake/config.js:34; test/bake-config.test.mjs:26] <!-- C-80 --> |
+| Section not an object | `config: '<path>' must be an object` or `config: '<path>.<id>' must be an object`. `bake.models.*.animTable` may also be a boolean. | [tools/bake/config.js:36-43] <!-- C-82 --> |
+| `id` not a non-empty string | `config: 'id' must be a non-empty string` | [tools/bake/config.js:53] <!-- C-83 --> |
+| Bad `bake.palette` | `config: 'bake.palette' must be 'vertex' or absent (got <json>)` | [tools/bake/config.js:66] <!-- C-85 --> |
+| Bad `bake.textures.format` or `quality` | `config: 'bake.textures.format' must be 'webp' or 'ktx2'` or `config: 'bake.textures.quality' must be an integer in 1..100` | [tools/bake/config.js:59-60; test/bake-textures.test.mjs:35] <!-- C-242 --> |
+| Bad `bake.textures.mode` or `resize` | `config: 'bake.textures.mode' is for ktx2 only`, a mode error, or a resize error | [tools/bake/config.js:61-64] <!-- C-243 --> |
 | `ktx2` format without `toktx` on `PATH` | `bake: textures.format 'ktx2' needs toktx (KTX-Software) on PATH: <url>` | [tools/bake/textures.js:21] <!-- C-247 --> |
 | `toktx` fails on a texture | `bake: toktx failed on texture '<name or index>': <output>` | [tools/bake/textures.js:32] <!-- C-250 --> |
-| Bad `bake.models.<id>.aero` | `config: 'bake.models.<id>.aero' must be true or false` | [tools/bake/config.js:83] <!-- C-254 --> |
-| Bad `build.manifest` value | `config: 'build.manifest.name' must be a non-empty string`, a display error, or a string-type error | [tools/bake/config.js:68-71; test/build-manifest.test.mjs:43] <!-- C-260 --> |
-| Bad `test.roots` or `test.game` | `config: 'test.roots' must be an array of paths` or `config: 'test.game' must be a path` | [tools/bake/config.js:75-76] <!-- C-274 --> |
+| Bad `bake.models.<id>.aero` | `config: 'bake.models.<id>.aero' must be true or false` | [tools/bake/config.js:86] <!-- C-254 --> |
+| Bad `build.manifest` value | `config: 'build.manifest.name' must be a non-empty string`, a display error, or a string-type error | [tools/bake/config.js:69-72; test/build-manifest.test.mjs:43] <!-- C-260 --> |
+| Bad `test.roots` or `test.game` | `config: 'test.roots' must be an array of paths` or `config: 'test.game' must be a path` | [tools/bake/config.js:76-77] <!-- C-274 --> |
 | No tests and no `test.game` | `test: nothing to run (no test/ directory and no test.game)`, exit 1 | [tools/test/index.js:28] <!-- C-268 --> |
 | Bad `--bump` | `UsageError`: `release: --bump must be patch, minor or major`, exit 2 | [tools/release/index.js:20] <!-- C-275 --> |
 | Git tree not clean | `release: the git tree is not clean (commit or stash first)`, exit 1 | [tools/release/index.js:22] <!-- C-276 --> |
@@ -572,8 +574,8 @@ The allowed keys are: [tools/bake/config.js:12-26] <!-- C-81 -->
 Limits:
 - A hull collider keeps at most 64 points. [tools/bake/colliders.js:32-38] <!-- C-119 -->
 - The `--port` value must be an integer from 0 to 65535. [tools/cli.js:38-39] <!-- C-13 -->
-- The dev server waits 100 ms after the last source change before it re-bakes. [tools/dev/index.js:51-60] <!-- C-203 -->
-- The `bake.textures.quality` value must be an integer from 1 to 100. [tools/bake/config.js:59] <!-- C-242 -->
+- The dev server waits 100 ms after the last source change before it re-bakes. [tools/dev/index.js:52-61] <!-- C-203 -->
+- The `bake.textures.quality` value must be an integer from 1 to 100. [tools/bake/config.js:60] <!-- C-242 -->
 
 ## Dependencies
 - **Internal:** `lion-hawk/sim` re-exports [core](core.md), [defs-and-kits](defs-and-kits.md), [sim-world-physics](sim-world-physics.md) and [net-replication](net-replication.md). `lion-hawk/view` adds [view-input](view-input.md), [view-render](view-render.md) and [view-presentation](view-presentation.md). `lion-hawk/net` re-exports [net-replication](net-replication.md). [src/index.sim.js:2-27; src/index.view.js:2-31; src/index.net.js:2-5] <!-- C-29 C-30 C-31 C-32 C-33 C-221 C-34 C-35 C-36 C-37 C-38 -->
@@ -594,7 +596,7 @@ Related specs:
 - Imported by: [Test helpers](testing.md)
 
 ## Operations
-- The `dev` server logs `dev: <id> at <url>`, `dev: rebuilt`, `dev: build failed: <error>` and `dev: <message>`. [tools/dev/index.js:35-37; tools/dev/index.js:58; tools/dev/index.js:82] <!-- C-199 C-210 -->
+- The `dev` server logs `dev: <id> at <url>`, `dev: rebuilt`, `dev: build failed: <error>` and `dev: <message>`. [tools/dev/index.js:36-38; tools/dev/index.js:59; tools/dev/index.js:91] <!-- C-199 C-210 -->
 - The `build` command logs one extra line in shared mode: `  shared <n> files in <packDir> at <base>`. [tools/build/index.js:111] <!-- C-231 -->
 - The `release` command logs `release: <old> → <new>` and, on success, `release: committed 'release: <id> <version>' (push stays manual)`. [tools/release/index.js:28; tools/release/index.js:38] <!-- C-279 C-281 -->
 - The glyph script regenerates `src/kits/glyphs/icons.js` from Kenney Input Prompts SVGs. The CLI does not run the glyph script. [tools/glyphs/build.mjs:1-3; tools/glyphs/build.mjs:28-31] <!-- C-213 -->

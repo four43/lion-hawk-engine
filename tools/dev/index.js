@@ -1,5 +1,6 @@
 // lion-hawk dev (B-1, overview §4.3): an esbuild context with live reload. Serves the page (template + bundle + a reload
-// script), baked/models as assets/models, and the PWA files except sw.js (no service worker in dev). A changed model source
+// script), baked/models as assets/models, and the PWA files except sw.js (no service worker in dev); with dev.proxy, every
+// other path is forwarded to the game's own server. A changed model source
 // is re-baked (that model only) and the page reloads. dev({ game, port, host, log }) → { url, port, close }.
 import { context } from 'esbuild';
 import http from 'node:http';
@@ -65,6 +66,14 @@ export async function dev({ game = '.', port = 8740, host = '0.0.0.0', log = con
     try { if (!statSync(file).isFile()) throw new Error('not a file'); body = readFileSync(file); } catch { res.writeHead(404).end(); return; }
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
   };
+  const isFile = file => existsSync(file) && statSync(file).isFile();
+  // dev.proxy: a path dev does not serve goes to the game's own server (one origin for the page: a world server, an API)
+  const proxy = (req, res) => {
+    const to = new URL(req.url, `${cfg.dev.proxy}/`);
+    const up = http.request(to, { method: req.method, headers: { ...req.headers, host: to.host } }, r => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res); });
+    up.on('error', err => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }); res.end(`dev proxy: ${err.message}`); });
+    req.pipe(up);
+  };
   const server = http.createServer((req, res) => {
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
@@ -73,9 +82,10 @@ export async function dev({ game = '.', port = 8740, host = '0.0.0.0', log = con
       clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
     if (p === '/' || p === '/index.html') { res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(html); return; }
-    if (p.startsWith('/assets/models/')) { serve(res, join(resolve(cfg.dir, cfg.bake.out), 'models', basename(p))); return; }
     if (basename(p) === 'sw.js') { res.writeHead(404).end(); return; }
-    serve(res, join(resolve(cfg.dir, cfg.build.pwa), basename(p)));
+    const file = p.startsWith('/assets/models/') ? join(resolve(cfg.dir, cfg.bake.out), 'models', basename(p)) : join(resolve(cfg.dir, cfg.build.pwa), basename(p));
+    if (!cfg.dev.proxy || isFile(file)) { serve(res, file); return; }
+    proxy(req, res);
   });
   await new Promise(r => server.listen(port, host, r));
   const actual = server.address().port, url = `http://${host === '0.0.0.0' ? 'localhost' : host}:${actual}/`;

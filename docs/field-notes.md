@@ -153,6 +153,7 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 | 138 | Menus can't be driven with a controller | Rally, Tractor Pickup | done (menu-nav, 2026-10-18) |
 | 139 | A view half's `frame` lost its `this` | Rally | done (menu-nav, 2026-10-18) |
 | 140 | The test machine's controllers reach browser tests | Rally, Tractor Pickup | done (menu-nav, 2026-10-18) |
+| 141 | `lion-hawk dev` can't serve a game that has its own server | Flight Sim | done (flight-sim port, 2026-12-13) |
 
 ## Entries
 
@@ -931,3 +932,9 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 - **Workaround:** None needed.
 - **Engine change:** `openGame` (and `peers`) replace `navigator.getGamepads` with a fake by default (`pads: 'fake'`; `pads: 'host'` opts out); `game.pad(state)` plugs in a scripted standard pad and `game.frames(n)` waits for devices to read it (T-17).
 - **Status:** done (menu-nav, 2026-10-18).
+
+### 141. `lion-hawk dev` can't serve a game that has its own server: Flight Sim (port)
+- **What happened:** Flight Sim's page loads its world manifest, terrain tiles, aircraft models and a tile worker from its own world server. `lion-hawk dev` serves only the page, baked models and PWA files, so everything else was a 404 and the game could not run under `dev`.
+- **Workaround:** None: two origins would need CORS on the world server and absolute URLs in the game.
+- **Engine change:** `game.config.js` `dev: { proxy: 'http://host:port' }`. Every request `dev` does not serve itself goes to that server with its method, headers and body; a proxy that is down gives 502.
+- **Status:** done (flight-sim port, 2026-12-13).
