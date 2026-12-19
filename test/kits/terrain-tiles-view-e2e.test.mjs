@@ -58,3 +58,12 @@ test('setOverlay: a world-space colour texture replaces the splat shading', asyn
   assert.equal(plain.red, 0);
   assert.ok(r.red > 128 * 128 * 0.5, `red ground pixels: ${r.red}`);
 });
+
+test('painting: the painted ground compiles and draws differently from the plain splat (V-8)', async t => {
+  if (skip) return t.skip(skip);
+  const plain = await page.evaluate(() => window.lhTiled({ pos: [-300, 120, 300], look: [-300, 0, 0] }));
+  const r = await page.evaluate(() => window.lhTiled({ pos: [-300, 120, 300], look: [-300, 0, 0], painting: true }));
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.holesLow, 0, JSON.stringify(r.stats));
+  assert.notEqual(r.sum, plain.sum, 'the painting changes the pixels');
+});

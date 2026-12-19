@@ -11,7 +11,7 @@
 // cut, for man-made edges) from the material library near the camera and mean colours far away.
 //
 // createTiledTerrainView({ source, manifest, renderer, library?, layers = 256, sse = 3.5, maxDepth, inFlight = 6,
-//   ex = 1, water = true, envMap = null, targetMs = 1000 / 60, thermal = true, retryMs = 8000 })
+//   ex = 1, water = true, envMap = null, targetMs = 1000 / 60, thermal = true, retryMs = 8000, painting? })
 //   → { group, update(camera, dt, frameMs?), heightAt(x, z), sample(x, z), atlas, setSource(source), setOverlay(texture, box),
 //       setExaggeration(ex), setWireframe(on), stats(), dispose() }
 // setSource swaps in a source over the same grid (an edited or still-generating world): resident tiles keep drawing and
@@ -20,12 +20,13 @@
 // splat (null: the splat again): texel (i, j) of an n × n texture covers box.x0 + i · box.size / n onward in x, and the
 // same from box.z0 in z (rows from z0, no flip).
 // source is a [W-2] tile source (url, dir or generate); a tile that failed is asked for again after retryMs. Water (interim, until part 3) is the tiles' water level drawn
-// flat and coloured by depth.
+// flat and coloured by depth. painting ([V-8], painting.js) swaps the plain splat shading for the painted ground.
 import * as THREE from 'three';
 import { checkManifest, tilesPerSide } from './grid.js';
 import { tileSamples } from './format.js';
 import { nodeGrid, selectNodes, thermalStep } from './select.js';
 import { LIB_GLSL, emptyLibrary } from './library.js';
+import { paintingProgram, paintVertPars, paintVert, paintFrag, paintBump, paintFill } from './painting.js';
 
 export { loadMaterialLibrary, emptyLibrary, decodePNG } from './library.js';
 export { nodeGrid, selectNodes } from './select.js';
@@ -238,19 +239,24 @@ vec4 ramp(float d, bool fresh) {
 }
 `;
 
-function groundMaterial(uniforms, consts) {
+// prog: paintingProgram's result ([V-8]), or null for the plain splat shading (the same program as without painting).
+function groundMaterial(uniforms, consts, prog = null) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  if (prog) { m.defines = { ...prog.defines }; Object.assign(uniforms, prog.uniforms); }
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + vertPars(consts))
+      .replace('#include <common>', '#include <common>\n' + vertPars(consts) + (prog ? paintVertPars(consts) : ''))
       .replace('#include <beginnormal_vertex>', vertNormal(consts))
-      .replace('#include <begin_vertex>', vertPosition(consts));
+      .replace('#include <begin_vertex>', vertPosition(consts) + (prog ? paintVert : ''));
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', LIB_GLSL + groundFrag(consts) + '\nvoid main() {')
+      .replace('void main() {', LIB_GLSL + (prog ? paintFrag(consts) : groundFrag(consts)) + '\nvoid main() {')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= terrainColour();');
+    if (prog) sh.fragmentShader = sh.fragmentShader
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + paintBump)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + paintFill);
   };
-  m.customProgramCacheKey = () => `lh-tiled-ground-${consts.S}-${consts.A}-${consts.NODE}`;
+  m.customProgramCacheKey = () => `lh-tiled-ground-${consts.S}-${consts.A}-${consts.NODE}${prog ? '-' + prog.key : ''}`;
   return m;
 }
 
@@ -290,6 +296,7 @@ export function createTiledTerrainView(opts = {}) {
   if (!(Number.isInteger(maxDepth) && maxDepth >= 0)) fail(`maxDepth must be an integer >= 0 (got ${maxDepth})`);
   const grid = nodeGrid(manifest), S = tileSamples(manifest), A = manifest.apron, NODE = grid.nodeCells, LAYER = S * S;
   const consts = { S, A, NODE };
+  const paint = paintingProgram(opts.painting, library ?? emptyLibrary()); // throws before any GPU work
   const gl = renderer?.getContext?.(), maxLayers = gl?.getParameter?.(gl.MAX_ARRAY_TEXTURE_LAYERS) || 256;
   const nLayers = Math.max(1, Math.min(layers, maxLayers));
   const H = arrayTex(new Float32Array(LAYER * nLayers), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
@@ -324,7 +331,7 @@ export function createTiledTerrainView(opts = {}) {
     }
   };
   alloc(512);
-  const ground = new THREE.Mesh(inst, groundMaterial(uniforms, consts));
+  const ground = new THREE.Mesh(inst, groundMaterial(uniforms, consts, paint));
   ground.frustumCulled = false; ground.receiveShadow = true; ground.name = 'tiled-ground';
   const sea = new THREE.Mesh(winst, waterMaterial(uniforms, consts, envMap));
   sea.frustumCulled = false; sea.renderOrder = 1; sea.name = 'tiled-water'; sea.visible = false;

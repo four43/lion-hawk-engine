@@ -13,7 +13,7 @@ Amended 2026-11-06: tiled ground, §3.8 [W-1]–[W-9], and the step gate [R-9] (
 Amended 2026-11-07: tiled terrain view, §3.9 [V-1]–[V-6] (part 2 of the flight-sim port). Built on `feat/tiled-terrain-view`, unreleased; its first user is flight-sim's world-gen UI (the Game view).
 Amended 2026-11-08: [V-2] hysteresis, smoothed motion and a damped frame-time controller, [V-3] `stats().thrash`: no frame-to-frame level flicker (found in the world-gen UI). Built on `feat/tiled-terrain-view`, unreleased.
 Amended 2026-12-09: textured levels, §6.4 [A-19]: levels keep their UVs, base-colour and normal maps, and alpha cutout, so a level can be a baked mesh or crossed billboards (from the glb-author master → LOD pipeline).
-Amended 2026-12-19: [V-7] the atlas handle (from the flight-sim port, part 2a).
+Amended 2026-12-19: [V-7] the atlas handle and [V-8] the optional painting (from the flight-sim port, part 2a).
 
 Lion Hawk is an opinionated 3D web physics engine for browser games.
 
@@ -359,6 +359,15 @@ it is generating through it, so the preview looks like the game.
   layer (`layerOf`, −1 when not resident); the nodes drawn this frame (`drawn()`, the array `update()` returns); the
   manifest's grid; and `onTile(fn)`, called for each tile as it lands (not for tiles already resident). `sample(x, z)`
   also returns `coast`, `phase` and `slope`. Nothing outside the view writes to the atlas.
+- **[V-8] Painting (optional).** `painting: { kinds, cliffLayer?, relief = 1, fill = 1, canopyFrom = 0, warp = true,
+  lite = false }` swaps the plain splat shading for a painted ground (flight-sim's, made general). Everything keys off
+  each library layer's kind (`plants`, `rock`, `snow`, `loose`, `field`, `woods`; unlisted layers are `other`):
+  height blending biased by slope and hollows per kind; cliffs of `cliffLayer` on soil steeper than about 45°; plants
+  dry or lush over four noise scales with dabs; woods' floor near and canopy past `canopyFrom`; rock beds and facets
+  that tilt the shading normal by `relief`; hollows darker and crests lighter; `fill` scales the indirect light. `warp`
+  reads the splat through a world-space move (never at man-made, sharp layers; fading out at tile edges). `lite` drops
+  the warp and the cell noise. A kind or `cliffLayer` naming a layer the library lacks throws at create. Without
+  `painting` the view compiles the same program as before.
 - *Not in this part:* waves and shore (part 3); the fine depths flight-sim generates on the GPU from constraint packs
   (a game supplies `generate()` instead); shadows from the terrain onto itself.
 

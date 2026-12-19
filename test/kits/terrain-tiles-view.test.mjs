@@ -221,3 +221,8 @@ test('onTile added late sees only later tiles (Review Focus 5)', async () => {
   v.update(camera(0, 400, 0), 1 / 60);
   assert.equal(seen.length, 0, 'nothing new landed');
 });
+
+test('painting: a kinds table naming a layer the library lacks throws at create (V-8, Review Focus 4)', () => {
+  assert.throws(() => createTiledTerrainView({ source: source(), manifest: M, renderer: small, painting: { kinds: { 3: 'rock' } } }),
+    /terrain view: painting.kinds names layer 3/);
+});

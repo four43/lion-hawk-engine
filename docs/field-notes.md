@@ -157,6 +157,7 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 | 142 | A touch throttle lever springs back to zero | Flight Sim | done (flight-sim port, 2026-12-13) |
 | 143 | Tiled terrain flickers between levels while panning | flight-sim | done (`feat/tiled-terrain-view`, 2026-11-08) |
 | 144 | One convex hull per part fills in a concave aircraft part | flight-sim | open |
+| 145 | A game's ground look needs more than a plain splat | Flight Sim | done (flight-sim port 2a, 2026-12-19) |
 
 ## Entries
 
@@ -978,3 +979,11 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
   On the game side, moving flight-sim's aircraft to the sidecar path (or to several colliders per part in its own two physics paths) also changes the breakup bookkeeping (`colliders: part → collider`) and needs `test/fixtures/plane-golden.json` captured again.
 - **Status:** open.
 
+
+### 145. A game's ground look needs more than a plain splat: Flight Sim (port)
+- **What happened:** Flight Sim's ground was painted by its own shader: a warped splat read so natural edges are not grid lines, cliffs on steep soil, plants drifting dry and lush, woods drawn as a canopy past its trees and as a floor under them, rock beds and facets with a tilted shading normal, darker hollows and a stronger fill light. The kit's tiled terrain view drew only the plain splat, so moving the game onto the view would have lost its look, and the game's water also needed the tiles' coast, phase and slope, which the view held but did not expose.
+- **Workaround:** None: the game kept its own terrain stack until the view could do both.
+- **Engine change:** Spec [V-7], [V-8]:
+  - `createTiledTerrainView({ painting })`: the painted ground, keyed by a per-layer kind table the game passes (`plants`, `rock`, `snow`, `loose`, `field`, `woods`), so nothing in the kit names a game's materials. Off by default; without it the view compiles the same program.
+  - `view.atlas`: a read-only handle on the uploaded textures (now with coast, phase and slope), `layerOf`, the drawn nodes and `onTile`, for a game's own water and scatter; `sample` returns the shore channels.
+- **Status:** done (flight-sim port 2a, 2026-12-19).
