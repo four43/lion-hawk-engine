@@ -358,7 +358,8 @@ it is generating through it, so the preview looks like the game.
   tile data the view holds: the array textures it uploads, now with the tiles' `coast`, `phase` and `slope`; a tile's
   layer (`layerOf`, −1 when not resident); the nodes drawn this frame (`drawn()`, the array `update()` returns); the
   manifest's grid; and `onTile(fn)`, called for each tile as it lands (not for tiles already resident). `sample(x, z)`
-  also returns `coast`, `phase` and `slope`. Nothing outside the view writes to the atlas.
+  also returns `coast`, `phase` and `slope`. Nothing outside the view writes to the atlas. The `water` and `phase`
+  textures hold −1e30 where a tile has none (GLSL's `isnan` is unreliable); `sample` answers NaN for no phase.
 - **[V-8] Painting (optional).** `painting: { kinds, cliffLayer?, relief = 1, fill = 1, canopyFrom = 0, warp = true,
   lite = false }` swaps the plain splat shading for a painted ground (flight-sim's, made general). Everything keys off
   each library layer's kind (`plants`, `rock`, `snow`, `loose`, `field`, `woods`; unlisted layers are `other`):

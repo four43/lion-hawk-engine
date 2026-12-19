@@ -214,6 +214,23 @@ test('sample returns coast, phase and slope from the finest resident tile (V-7)'
   assert.ok(Math.abs(s.coast - 300) < 2); assert.ok(Math.abs(s.phase) < 0.01); assert.equal(s.slope, 40);
 });
 
+test('the phase texture holds -1e30 where a tile has no phase (GLSL isnan is unreliable); sample still answers NaN (V-7)', async () => {
+  const gen = (d, i, j) => encodeTile(tileChannels(M, d, i, j, { height, water, material: x => (x < 0 ? 0 : 1),
+    coast: () => 0, phase: (x) => (x < 0 ? NaN : 0.5), slope: () => 0 }), M);
+  const v = createTiledTerrainView({ source: createTileSource({ generate: gen, manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128 });
+  await settle(v, camera(0, 400, 0));
+  const data = v.atlas.textures.phase.image.data;
+  let nan = 0, none = 0;
+  for (const n of v.atlas.drawn()) {
+    const o = n.layer * data.length / 128;
+    for (let k = 0; k < data.length / 128; k++) { const p = data[o + k]; if (p !== p) nan++; else if (p === Math.fround(-1e30)) none++; }
+  }
+  assert.equal(nan, 0, 'no NaN reaches the GPU');
+  assert.ok(none > 0, 'the tiles without phase hold -1e30');
+  assert.ok(Number.isNaN(v.sample(-500, 0).phase), 'sample: NaN for none');
+  assert.equal(v.sample(500, 0).phase, 0.5);
+});
+
 test('onTile added late sees only later tiles (Review Focus 5)', async () => {
   const v = createTiledTerrainView({ source: createTileSource({ generate: genShore(), manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128 });
   await settle(v, camera(0, 400, 0));

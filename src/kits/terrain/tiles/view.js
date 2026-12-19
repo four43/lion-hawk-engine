@@ -304,7 +304,7 @@ export function createTiledTerrainView(opts = {}) {
   const SP = arrayTex(new Uint8Array(LAYER * 4 * nLayers), S, nLayers, THREE.RGBAIntegerFormat, THREE.UnsignedByteType, 'RGBA8UI');
   // the shore channels, for the water ([V-7]: read through view.atlas; the ground shader does not use them)
   const CO = arrayTex(new Float32Array(LAYER * nLayers), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
-  const PH = arrayTex(new Float32Array(LAYER * nLayers).fill(NaN), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
+  const PH = arrayTex(new Float32Array(LAYER * nLayers).fill(NONE), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
   const SL = arrayTex(new Uint8Array(LAYER * nLayers), S, nLayers, THREE.RedIntegerFormat, THREE.UnsignedByteType, 'R8UI');
   const lru = new SlotLRU(nLayers), tiles = new Map(), subs = new Set(), ORG = [0, 0];
   const lib = library ?? emptyLibrary(), blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
@@ -374,7 +374,9 @@ export function createTiledTerrainView(opts = {}) {
     hd.set(t.height, o);
     for (let k = 0; k < LAYER; k++) { const w = t.water[k]; wd[o + k] = w === w ? w : NONE; }
     for (let k = 0; k < LAYER; k++) { sd[(o + k) * 4] = t.splat[k * 3]; sd[(o + k) * 4 + 1] = t.splat[k * 3 + 1]; sd[(o + k) * 4 + 2] = t.splat[k * 3 + 2]; sd[(o + k) * 4 + 3] = t.material[k]; }
-    CO.image.data.set(t.coast, o); PH.image.data.set(t.phase, o); SL.image.data.set(t.slope, o);
+    CO.image.data.set(t.coast, o); SL.image.data.set(t.slope, o);
+    const pd = PH.image.data;   // no phase is NONE on the GPU as water's is: GLSL's isnan is unreliable
+    for (let k = 0; k < LAYER; k++) { const p = t.phase[k]; pd[o + k] = p === p ? p : NONE; }
     for (const tex of [H, Wt, SP, CO, PH, SL]) { tex.addLayerUpdate(slot); tex.needsUpdate = true; }
     r.slot = slot; r.state = 'ready'; r.error = null;
     for (const fn of subs) fn(t, r.d, r.i, r.j);
@@ -472,7 +474,7 @@ export function createTiledTerrainView(opts = {}) {
   };
   // sample(x, z) → { h, w, d, splat: [A, B, share 0..1], material, coast, phase, slope } from the finest resident tile
   // (h bilinear, the rest at the nearest sample; w null where dry; coast metres to the shoreline, positive in water;
-  // phase NaN where the tile has none), or null before any tile covers it. Heights are true metres.
+  // phase NaN where the tile has none; its texture holds −1e30 there, as water's does), or null before any tile covers it. Heights are true metres.
   function sample(x, z) {
     const f = finest(x, z);
     if (!f) return null;
@@ -480,7 +482,7 @@ export function createTiledTerrainView(opts = {}) {
     const h = (Hd[q] * (1 - fu) + Hd[q + 1] * fu) * (1 - fv) + (Hd[q + S] * (1 - fu) + Hd[q + S + 1] * fu) * fv;
     const n = o + Math.round(v) * S + Math.round(u), w = Wt.image.data[n], sp = SP.image.data;
     return { h, w: w > -1e29 ? w : null, d, splat: [sp[n * 4], sp[n * 4 + 1], sp[n * 4 + 2] / 255], material: manifest.materials?.[sp[n * 4 + 3]] ?? sp[n * 4 + 3],
-      coast: CO.image.data[n], phase: PH.image.data[n], slope: SL.image.data[n] };
+      coast: CO.image.data[n], phase: PH.image.data[n] > NONE ? PH.image.data[n] : NaN, slope: SL.image.data[n] };
   }
   const heightAt = (x, z) => sample(x, z)?.h ?? null;
 
