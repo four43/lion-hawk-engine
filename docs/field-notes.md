@@ -943,5 +943,5 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 ### 142. A touch throttle lever springs back to zero: Flight Sim (port)
 - **What happened:** Flight Sim's left touch stick is rudder on x and the throttle lever on y. Every `bindStick` axis returns to 0 when the finger lifts, so the throttle went to idle each time the thumb left the stick.
 - **Workaround:** The game's old input code kept its own lever state outside the engine.
-- **Engine change:** `bindStick` `stay: 'x' | 'y'` (needs `origin: 'centre'`) keeps that axis's value and knob offset on release.
+- **Engine change:** `bindStick` `stay: 'x' | 'y'` (needs `origin: 'centre'`) keeps that axis's value and knob offset on release. A new touch grabs that axis where it is and moves it by the finger's travel, so touching the stick to steer does not jump the throttle to the finger's height.
 - **Status:** done (flight-sim port, 2026-12-13).

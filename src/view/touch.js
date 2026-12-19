@@ -17,7 +17,7 @@ export function bindStick(engine, { root, x, y, axis, base: adoptBase, knob: ado
   const prevTA = surface.style.touchAction; surface.style.touchAction = 'none';
   const out = {}; if (x) out[x[0]] = 0; if (y) out[y[0]] = 0; // reused every move
   const lay = map ? mapper(map, 'bindStick') : null;
-  let id = null, ox = 0, oy = 0, R = 70, kx = 0, ky = 0, lx = 0, ly = 0; // k: knob px, l: last written values (for stay)
+  let id = null, ox = 0, oy = 0, R = 70, kx = 0, ky = 0, lx = 0, ly = 0, gx = 0, gy = 0, px = 0, py = 0; // k: knob px, l: last written values, g/p: the stay axis's knob and the finger at the grab
 
   const write = (vx, vy) => { lx = vx; ly = vy; if (x) out[x[0]] = vx * x[1] + 0; if (y) out[y[0]] = vy * y[1] + 0; engine.input.device(lay ? lay(out) : out, source); }; // +0 normalises -0
   const release = () => {
@@ -30,14 +30,15 @@ export function bindStick(engine, { root, x, y, axis, base: adoptBase, knob: ado
     if (id !== null) return;
     if (e.target?.closest?.(ignore)) return;
     if (e.clientX < edge) return; // viewport edge (Safari back swipe), not root's
-    id = e.pointerId; if (fixed) { const b = base.getBoundingClientRect(); ox = b.left + b.width / 2; oy = b.top + b.height / 2; } else { ox = e.clientX; oy = e.clientY; } R = typeof radius === 'function' ? radius() : radius; if (!(Number.isFinite(R) && R > 0)) R = 70; // a bad radius() must not divide by 0
+    id = e.pointerId; gx = kx; gy = ky; px = e.clientX; py = e.clientY; if (fixed) { const b = base.getBoundingClientRect(); ox = b.left + b.width / 2; oy = b.top + b.height / 2; } else { ox = e.clientX; oy = e.clientY; } R = typeof radius === 'function' ? radius() : radius; if (!(Number.isFinite(R) && R > 0)) R = 70; // a bad radius() must not divide by 0
     if (preventDefault) e.preventDefault?.();
     base.style.setProperty('--lh-r', R + 'px'); surface.setAttribute('data-lh-active', '');
     if (fixed) return moveTo(e.clientX, e.clientY); // the down position is the first move
     base.style.left = ox + 'px'; base.style.top = oy + 'px'; base.hidden = false; knob.style.transform = 'translate(0px, 0px)';
   };
   const moveTo = (cx, cy) => {
-    let dx = cx - ox, dy = cy - oy;
+    // a stay axis is grabbed where it is (#142): it moves by the finger's travel from the grab, not to the finger
+    let dx = stay === 'x' ? gx + cx - px : cx - ox, dy = stay === 'y' ? gy + cy - py : cy - oy;
     if (axis === 'x') dy = 0; else if (axis === 'y') dx = 0;
     if (axis) { dx = Math.max(-R, Math.min(R, dx)); dy = Math.max(-R, Math.min(R, dy)); } // per-axis clamp
     else { const len = Math.hypot(dx, dy); if (len > R) { dx = dx / len * R; dy = dy / len * R; } }
