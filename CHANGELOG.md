@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `bindStick` takes `stay: 'x' | 'y'` with `origin: 'centre'`: that axis keeps its value and knob offset on release (a throttle lever); the other axis still springs back. [I-2] (#142)
-- `lion-hawk dev` takes `dev: { proxy: 'http://host:port' }` in `game.config.js`: every path it does not serve itself goes to the game's own server (method, headers and body forwarded; 502 when that server is down). [B-5] (#141)
+- `lion-hawk dev` takes `dev: { proxy: 'http://host:port' }` in `game.config.js`: every path it does not serve itself goes to the game's own server (method, headers and body forwarded; 502 when that server is down; a client that goes away ends the upstream request). The proxied server is reachable wherever `dev` binds: pass `--host 127.0.0.1` to keep it on loopback. [B-5] (#141)
 - Textured levels: `lodLevels`, `createLodInstances` and `createScatter` keep a level's UVs, base-colour map, normal map and alpha cutout, so a level can be a baked mesh or crossed billboards; a textured mesh without UVs throws. The compiler takes `normalMap`, `normalScale` and `alphaTest` (from a glTF `MASK` material, in `apply()` too); a cutout draws both sides and its shadow has the cutout's shape. Models whose glTF materials carry a normal map or `alphaMode: MASK` now draw with them. [A-19], [M-11]
 - The engine is open source under the MIT license: `LICENSE` at the root and `"license": "MIT"` in `package.json`. The README installs from the public `github:` URL instead of SSH.
 - **The engine needs Node 26 or later** (`engines` in `package.json`). The allocation budgets fail on Node 22 and 24, whose V8 counts more bytes for the same code. CI runs the suite with Chromium on Node 26 for pushes and pull requests.

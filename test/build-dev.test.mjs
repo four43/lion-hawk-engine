@@ -84,6 +84,19 @@ test('3d: dev.proxy only reaches its own origin: an absolute-form or //host requ
   }
   assert.ok(seen.every(u => u.startsWith('/') && !u.startsWith('//')), JSON.stringify(seen));
 });
+test('3d: dev.proxy — a client that goes away ends the upstream request too', async t => {
+  let upstreamClosed = null; const closed = new Promise(r => { upstreamClosed = r; });
+  const target = http.createServer((req, res) => { res.writeHead(200); res.write('slow'); req.socket.on('close', upstreamClosed); });   // never ends
+  await new Promise(r => target.listen(0, '127.0.0.1', r)); t.after(() => { target.closeAllConnections(); target.close(); });
+  const game = copyFixture(), cfgFile = join(game, 'game.config.js');
+  writeFileSync(cfgFile, readFileSync(cfgFile, 'utf8').replace('export default {', `export default {\n  dev: { proxy: 'http://127.0.0.1:${target.address().port}' },`));
+  const d = await dev({ game, port: 0, host: '127.0.0.1', log: () => {} }); t.after(() => d.close());
+  const ac = new AbortController(), r = await fetch(new URL('/stream', d.url), { signal: ac.signal });
+  assert.equal(r.status, 200);
+  ac.abort();
+  await Promise.race([closed, new Promise((_, rej) => setTimeout(() => rej(new Error('the upstream request stayed open')), 3000))]);
+});
+
 test('3d: dev.proxy down — 502 with the reason, and dev keeps serving', async t => {
   const game = copyFixture(), cfgFile = join(game, 'game.config.js');
   writeFileSync(cfgFile, readFileSync(cfgFile, 'utf8').replace('export default {', `export default {\n  dev: { proxy: 'http://127.0.0.1:9' },`));

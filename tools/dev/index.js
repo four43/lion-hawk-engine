@@ -73,6 +73,7 @@ export async function dev({ game = '.', port = 8740, host = '0.0.0.0', log = con
     to.pathname = to.pathname.replace(/\/+$/, '') + pathname; to.search = search;
     const up = http.request(to, { method: req.method, headers: { ...req.headers, host: to.host } }, r => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res); });
     up.on('error', err => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }); res.end(`dev proxy: ${err.message}`); });
+    res.on('close', () => { if (!res.writableFinished) up.destroy(); });   // the browser went away: so does the upstream request
     req.pipe(up);
   };
   const server = http.createServer((req, res) => {

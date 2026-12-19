@@ -937,7 +937,7 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 ### 141. `lion-hawk dev` can't serve a game that has its own server: Flight Sim (port)
 - **What happened:** Flight Sim's page loads its world manifest, terrain tiles, aircraft models and a tile worker from its own world server. `lion-hawk dev` serves only the page, baked models and PWA files, so everything else was a 404 and the game could not run under `dev`.
 - **Workaround:** None: two origins would need CORS on the world server and absolute URLs in the game.
-- **Engine change:** `game.config.js` `dev: { proxy: 'http://host:port' }`. Every request `dev` does not serve itself goes to that server with its method, headers and body; a proxy that is down gives 502.
+- **Engine change:** `game.config.js` `dev: { proxy: 'http://host:port' }`. Every request `dev` does not serve itself goes to that server with its method, headers and body; a proxy that is down gives 502. The proxy shares `dev`'s bind address, so a server meant for loopback only needs `dev --host 127.0.0.1` (Flight Sim's world server can start a bake from a request).
 - **Status:** done (flight-sim port, 2026-12-13).
 
 ### 142. A touch throttle lever springs back to zero: Flight Sim (port)
