@@ -355,10 +355,11 @@ it is generating through it, so the preview looks like the game.
   ground from a world-space texture instead of the splat; `null` returns to the splat. The world-gen UI uses both to
   show every generation step in 3D, erosion included as it runs.
 - **[V-7] The atlas handle.** `view.atlas` gives other view code (a game's water, its scatter) read-only access to the
-  tile data the view holds: the array textures it uploads, now with the tiles' `coast`, `phase` and `slope`; a tile's
+  tile data the view holds: the array textures it uploads (with `shore: true`, also the tiles' `coast`, `phase` and
+  `slope`, which cost about 43 % more memory a layer, so only a game with its own shore asks for them); a tile's
   layer (`layerOf`, −1 when not resident); the nodes drawn this frame (`drawn()`, the array `update()` returns); the
   manifest's grid; and `onTile(fn)`, called for each tile as it lands (not for tiles already resident). `sample(x, z)`
-  also returns `coast`, `phase` and `slope`. Nothing outside the view writes to the atlas. The `water` and `phase`
+  also returns `coast`, `phase` and `slope` when `shore` is on. Nothing outside the view writes to the atlas. The `water` and `phase`
   textures hold −1e30 where a tile has none (GLSL's `isnan` is unreliable); `sample` answers NaN for no phase.
 - **[V-8] Painting (optional).** `painting: { kinds, cliffLayer?, relief = 1, fill = 1, canopyFrom = 0, warp = true,
   lite = false }` swaps the plain splat shading for a painted ground (flight-sim's, made general). Everything keys off

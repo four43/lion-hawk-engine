@@ -192,7 +192,7 @@ const genShore = (m = M) => (d, i, j) => encodeTile(tileChannels(m, d, i, j, { h
 
 test('atlas handle: textures, layerOf, drawn and onTile over the fixture world (V-7)', async () => {
   const src = createTileSource({ generate: genShore(), manifest: M, cache: 512 });
-  const v = createTiledTerrainView({ source: src, manifest: M, renderer: small, layers: 128 });
+  const v = createTiledTerrainView({ source: src, manifest: M, renderer: small, layers: 128, shore: true });
   const seen = [];
   const off = v.atlas.onTile((t, d, i, j) => seen.push(`${d}/${i}_${j}`));
   await settle(v, camera(0, 400, 0));
@@ -208,7 +208,7 @@ test('atlas handle: textures, layerOf, drawn and onTile over the fixture world (
 });
 
 test('sample returns coast, phase and slope from the finest resident tile (V-7)', async () => {
-  const v = createTiledTerrainView({ source: createTileSource({ generate: genShore(), manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128 });
+  const v = createTiledTerrainView({ source: createTileSource({ generate: genShore(), manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128, shore: true });
   await settle(v, camera(0, 400, 0));
   const s = v.sample(0, 0);
   assert.ok(Math.abs(s.coast - 300) < 2); assert.ok(Math.abs(s.phase) < 0.01); assert.equal(s.slope, 40);
@@ -217,7 +217,7 @@ test('sample returns coast, phase and slope from the finest resident tile (V-7)'
 test('the phase texture holds -1e30 where a tile has no phase (GLSL isnan is unreliable); sample still answers NaN (V-7)', async () => {
   const gen = (d, i, j) => encodeTile(tileChannels(M, d, i, j, { height, water, material: x => (x < 0 ? 0 : 1),
     coast: () => 0, phase: (x) => (x < 0 ? NaN : 0.5), slope: () => 0 }), M);
-  const v = createTiledTerrainView({ source: createTileSource({ generate: gen, manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128 });
+  const v = createTiledTerrainView({ source: createTileSource({ generate: gen, manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128, shore: true });
   await settle(v, camera(0, 400, 0));
   const data = v.atlas.textures.phase.image.data;
   let nan = 0, none = 0;
@@ -231,8 +231,16 @@ test('the phase texture holds -1e30 where a tile has no phase (GLSL isnan is unr
   assert.equal(v.sample(500, 0).phase, 0.5);
 });
 
-test('onTile added late sees only later tiles (Review Focus 5)', async () => {
+test('without shore: true the view keeps no coast, phase or slope (the memory is the game\'s to ask for) (V-7)', async () => {
   const v = createTiledTerrainView({ source: createTileSource({ generate: genShore(), manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128 });
+  await settle(v, camera(0, 400, 0));
+  assert.deepEqual(Object.keys(v.atlas.textures).sort(), ['height', 'splat', 'water']);
+  const s = v.sample(0, 0);
+  assert.ok(s && !('coast' in s) && !('phase' in s) && !('slope' in s), JSON.stringify(s));
+});
+
+test('onTile added late sees only later tiles (Review Focus 5)', async () => {
+  const v = createTiledTerrainView({ source: createTileSource({ generate: genShore(), manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128, shore: true });
   await settle(v, camera(0, 400, 0));
   const seen = []; v.atlas.onTile((t, d, i, j) => seen.push(d));
   v.update(camera(0, 400, 0), 1 / 60);
