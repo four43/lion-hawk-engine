@@ -43,3 +43,24 @@ test('2f: frame(seconds, now) stamps each step; without now the step gets no sta
   loop.frame(2 / 60, 1000); assert.deepEqual(stamps.map(x => +x.toFixed(3)), [983.333, 1000]);
   loop.frame(1 / 60); loop.stepN(1); assert.deepEqual(stamps.slice(2), [undefined, undefined]);
 });
+
+// [R-9] the step gate: a loop with ready() false runs no step, holds its accumulator at zero and counts the frame
+test('a closed gate runs no step and holds the accumulator; stepN throws; it steps again once open', () => {
+  let open = false;
+  const { loop, calls } = make({ ready: () => open, gated: () => 'terrain' });
+  assert.equal(loop.frame(0.1), 0); assert.equal(calls.steps, 0);
+  assert.equal(loop.alpha, 0, 'no time banked while gated');
+  assert.equal(loop.stats.gated, 1);
+  assert.throws(() => loop.stepN(1), /step gated by terrain/);
+  assert.equal(loop.advance(1), 0);
+  open = true;
+  assert.equal(loop.frame(2 / 60 + 1e-6), 2); assert.equal(calls.steps, 2);
+  loop.stepN(3); assert.equal(calls.steps, 5);
+});
+
+test('a gate that closes between steps of one frame stops the rest of that frame', () => {
+  let left = 2;
+  const { loop, calls } = make({ ready: () => left > 0, gated: () => 'g', step: () => { calls.steps++; left--; } });
+  assert.equal(loop.frame(4 / 60 + 1e-6), 2); assert.equal(calls.steps, 2);
+  assert.equal(loop.alpha, 0);
+});

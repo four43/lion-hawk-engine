@@ -1,0 +1,28 @@
+{
+  "version": 5,
+  "world": "15cf7d969cfb",
+  "half": 65536,
+  "cells": 128,
+  "apron": 2,
+  "rootSpacing": 1024,
+  "hStep": 0.01,
+  "bakedDepths": 7,
+  "depths": 12,
+  "seaLevel": 0,
+  "materials": [
+    "grass",
+    "grass",
+    "dirt",
+    "gravel",
+    "mud",
+    "dirt",
+    "snow",
+    "grass",
+    "dirt",
+    "gravel",
+    "gravel",
+    "asphalt",
+    "asphalt",
+    "asphalt"
+  ]
+}

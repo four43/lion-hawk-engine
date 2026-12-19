@@ -155,6 +155,8 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 | 140 | The test machine's controllers reach browser tests | Rally, Tractor Pickup | done (menu-nav, 2026-10-18) |
 | 141 | `lion-hawk dev` can't serve a game that has its own server | Flight Sim | done (flight-sim port, 2026-12-13) |
 | 142 | A touch throttle lever springs back to zero | Flight Sim | done (flight-sim port, 2026-12-13) |
+| 143 | Tiled terrain flickers between levels while panning | flight-sim | done (`feat/tiled-terrain-view`, 2026-11-08) |
+| 144 | One convex hull per part fills in a concave aircraft part | flight-sim | open |
 
 ## Entries
 
@@ -945,3 +947,34 @@ Add entries as you go. Don't wait for the end of a phase. Plans pull their engin
 - **Workaround:** The game's old input code kept its own lever state outside the engine.
 - **Engine change:** `bindStick` `stay: 'x' | 'y'` (needs `origin: 'centre'`) keeps that axis's value and knob offset on release. A new touch grabs that axis where it is and moves it by the finger's travel, so touching the stick to steer does not jump the throttle to the finger's height.
 - **Status:** done (flight-sim port, 2026-12-13).
+
+### 143. Tiled terrain flickers between levels while panning: flight-sim (tiled terrain view)
+- **What happened:** In flight-sim's world-gen UI the terrain's nodes, and the trees drawn per node, flickered while panning, and medium-distance tiles pulsed together. Three causes stacked:
+  - **The atlas thrashed.** The 2 m set wanted ~900 resident tiles in a 512-layer atlas. Each arriving tile evicted a wanted one: 243 tile loads in 4 s with the camera still.
+  - **The selection reacted frame by frame.** The motion term used the raw one-frame velocity and that frame's `dt`, so one long frame coarsened every depth. Nodes refined and coarsened at the same distance.
+  - **The frame-time controller pumped.** It moved 5 % a frame toward the vsync-quantised frame time. Coarser renders faster, so it oscillated.
+
+  A 10 s pan changed 12,469 drawn nodes, nearly all flipping back within 2 s.
+- **Workaround:** flight-sim gives its 2 m set a 1,024-layer atlas and turns the controller off (`thermal: false`) in its editor.
+- **Engine change:** Spec [V-2], [V-3]:
+  - Hysteresis: a node refined last frame stays refined to 1.15 × its refine distance, and `selectNodes` returns `refined`.
+  - The camera velocity is smoothed over 0.25 s, and a jump over 500 m resets it.
+  - The motion term's frame length is smoothed and clamped to 1/240–1/30 s.
+  - `thermalStep` follows a 1 s average with a × 1.4 deadband and drifts 0.3 % a frame.
+  - `stats().thrash` counts an atlas too small for its working set.
+
+  The same pan now changes 341 nodes (450 with the CPU throttled 4×), with no thrash. The investigation, measurements and how to diagnose it again are in flight-sim's `docs/specs/world/terrain-lod-flicker.md`. Open: the atlas size is still the caller's guess. A view could size it from the working set, or degrade by coarsening when `thrash` is non-zero.
+- **Status:** done (`feat/tiled-terrain-view`, 2026-11-08).
+
+### 144. One convex hull per part fills in a concave aircraft part: flight-sim (Forma aircraft)
+- **What happened:** flight-sim's aircraft collide with one convex hull per breakable part, built from the GLB's raw vertices. Its physics lives outside the engine: one collider per part in `vehicles/plane/body.js` (Rapier) and `vehicles/aircraft/plugin.js` (compound). A concave part collides as its convex hull. A boat hull fills in under its tail boom and planing step. A wing with a winglet and a strut fills in the gap between them, and a U bracket fills in its slot. The bake has the same limit when a model has no `col-*` nodes: one hull per (part, material).
+- **Workaround:** None in the game yet. The glb-author skill's `collide.mjs` splits each part into convex pieces with CoACD (about 40 s for a 13-part CL-415, 44 hulls of at most 64 points). With `--col-nodes` it writes them as `col-hull-<part>-<i>` nodes. The engine's own `classify` and `collidersOf` accept that file: 44 hull colliders, each tagged with its part.
+- **Engine change:** Mostly none: multi-hull parts already work through `col-hull-*` nodes and sidecar entries tagged by `part`. Open questions:
+  - **Parts are meshes, breakable parts are groups.** A glb-author model's breakable part is a group of meshes (`part_wingL` holding skin, strut and winglet). The bake counts every mesh as a part: 40 parts where the game has 13. Either the bake learns group parts (a node prefix or `extras.part` on a group), or the game names one mesh per group as the part.
+  - **All or nothing.** Once a model has any `col-*` node, the bake uses only those, so every part needs one. Accept that, or warn about parts left without a collider.
+  - **Mass.** `massOf` sums hull volumes. CoACD pieces barely overlap, but check the mass against the one-hull version.
+  - **Run it in the bake?** `bake` could call a decomposition itself (`colliders: { decompose: { threshold } }`). It needs Python CoACD, and there's no WASM build, so keep it an offline tool unless that changes.
+
+  On the game side, moving flight-sim's aircraft to the sidecar path (or to several colliders per part in its own two physics paths) also changes the breakup bookkeeping (`colliders: part → collider`) and needs `test/fixtures/plane-golden.json` captured again.
+- **Status:** open.
+

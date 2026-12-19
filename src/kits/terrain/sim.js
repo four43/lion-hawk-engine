@@ -81,3 +81,6 @@ function mostCommon(grid) {
   for (let k = 1; k < 256; k++) if (n[k] > n[best]) best = k;
   return best;
 }
+
+// [W-4] tiled ground for worlds larger than one grid: tile-streamed heightfields (src/kits/terrain/tiles/)
+export { createTiledTerrain } from './tiles/terrain.js';

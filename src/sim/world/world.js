@@ -459,6 +459,59 @@ export function createWorld(engine, opts = {}) {
     register(e, record(BODILESS, true));
     return e;
   }
+  // [W-4] tiled ground: one bodiless entity whose heightfield colliders come and go (addHeightfield/removeHeightfield), so
+  // streaming spends no entity ids and the checksum never depends on it. Every tile takes the entity's material and groups.
+  const groundInfo = new WeakMap(); // ground entity → { material, mask }
+  function ground({ material, groups: g, tags = ['ground'] } = {}) {
+    live();
+    const fail = m => { throw new Error(`world: 'ground' ${m}`); };
+    if (!Array.isArray(tags)) fail('tags must be an array');
+    if (!ph) fail('needs physics.rapier');
+    if (!registry) fail('needs a material registry: set defs.materials');
+    if (typeof material !== 'string' || !registry.has(material)) fail(`unknown material '${material}'`);
+    let mask = 0xffffffff;
+    try { mask = g !== undefined ? groups.mask(g.member, g.filter) : Object.hasOwn(groups, 'ground') ? groups.mask(['ground']) : mask; }
+    catch (err) { fail(err.message.replace(/^physics: /, '')); }
+    const e = { id: nextId++, tags: new Set(tags) };
+    hide(e, 'colliders', []);
+    groundInfo.set(e, { material, mask });
+    register(e, record(BODILESS, true));
+    return e;
+  }
+  function addHeightfield(e, { nx, nz, cell, x0 = 0, z0 = 0, heights, fixInternalEdges = false } = {}) {
+    mine(e, 'addHeightfield');
+    const info = groundInfo.get(e);
+    if (!info) throw new Error(`world.addHeightfield: entity ${e.id} was not made by world.ground()`);
+    let d;
+    try { d = heightfieldDesc(ph.R, { nx, nz, cell, x0, z0, heights, fixInternalEdges }); } catch (err) { throw new Error(`world.addHeightfield: ${err.message}`); }
+    applyMaterial(ph.R, d, registry.collider(info.material), 0).setCollisionGroups(info.mask);
+    const c = ph.world.createCollider(d);
+    e.colliders.push({ collider: c, part: 'ground', material: info.material });
+    handles.set(c.handle, { e, material: info.material }); nColliders++;
+    return c;
+  }
+  function removeHeightfield(e, collider) {
+    mine(e, 'removeHeightfield');
+    const k = e.colliders.findIndex(c => c.collider === collider);
+    if (k < 0) throw new Error(`world.removeHeightfield: that collider is not one of entity ${e.id}'s`);
+    e.colliders.splice(k, 1);
+    handles.delete(collider.handle); nColliders--;
+    ph.world.removeCollider(collider, false);
+  }
+  // [W-7] shift(dx, dy, dz): move the whole World by d (an origin rebase) at a step boundary: every body (velocities kept,
+  // nobody woken), its current and previous poses (so interpolation does not sweep the distance) and every collider
+  // without a body. Joint anchors are body-local and move with their bodies.
+  function shift(dx, dy, dz) {
+    live();
+    if (![dx, dy, dz].every(Number.isFinite)) throw new Error('world.shift: dx, dy and dz must be finite');
+    const b = pool.buf;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i], r = e[INTERNAL];
+      if (e.body) { const t = e.body.translation(); e.body.setTranslation({ x: t.x + dx, y: t.y + dy, z: t.z + dz }, false); }
+      else if (e.colliders) for (const c of e.colliders) { const t = c.collider.translation(); c.collider.setTranslation({ x: t.x + dx, y: t.y + dy, z: t.z + dz }); }
+      if (r.slot >= 0) for (const o of [r.slot * STRIDE + PREV, r.slot * STRIDE + CURR]) { b[o] += dx; b[o + 1] += dy; b[o + 2] += dz; }
+    }
+  }
   // §4.5: colliders whose combine rules are not the engine's (a raw game collider wins by priority); for ?debug
   function audit() {
     const out = [];
@@ -498,7 +551,7 @@ export function createWorld(engine, opts = {}) {
     },
     materialOf: h => handles.get(h)?.material,
     entityOf: h => handles.get(h)?.e,
-    sys, digest, heightfield, audit,
+    sys, digest, heightfield, audit, ground, addHeightfield, removeHeightfield, shift,
     onSpawn(fn) { spawnFns = [...spawnFns, fn]; return () => { spawnFns = spawnFns.filter(f => f !== fn); }; },
     onDespawn(fn) { despawnFns = [...despawnFns, fn]; return () => { despawnFns = despawnFns.filter(f => f !== fn); }; },
   };
