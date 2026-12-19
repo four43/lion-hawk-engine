@@ -13,6 +13,7 @@ Amended 2026-11-06: tiled ground, §3.8 [W-1]–[W-9], and the step gate [R-9] (
 Amended 2026-11-07: tiled terrain view, §3.9 [V-1]–[V-6] (part 2 of the flight-sim port). Built on `feat/tiled-terrain-view`, unreleased; its first user is flight-sim's world-gen UI (the Game view).
 Amended 2026-11-08: [V-2] hysteresis, smoothed motion and a damped frame-time controller, [V-3] `stats().thrash`: no frame-to-frame level flicker (found in the world-gen UI). Built on `feat/tiled-terrain-view`, unreleased.
 Amended 2026-12-09: textured levels, §6.4 [A-19]: levels keep their UVs, base-colour and normal maps, and alpha cutout, so a level can be a baked mesh or crossed billboards (from the glb-author master → LOD pipeline).
+Amended 2026-12-19: [V-7] the atlas handle (from the flight-sim port, part 2a).
 
 Lion Hawk is an opinionated 3D web physics engine for browser games.
 
@@ -353,6 +354,11 @@ it is generating through it, so the preview looks like the game.
   its slot, so the change streams in with no hole or flash. `setOverlay(texture, { x0, z0, size })` colours the
   ground from a world-space texture instead of the splat; `null` returns to the splat. The world-gen UI uses both to
   show every generation step in 3D, erosion included as it runs.
+- **[V-7] The atlas handle.** `view.atlas` gives other view code (a game's water, its scatter) read-only access to the
+  tile data the view holds: the array textures it uploads, now with the tiles' `coast`, `phase` and `slope`; a tile's
+  layer (`layerOf`, −1 when not resident); the nodes drawn this frame (`drawn()`, the array `update()` returns); the
+  manifest's grid; and `onTile(fn)`, called for each tile as it lands (not for tiles already resident). `sample(x, z)`
+  also returns `coast`, `phase` and `slope`. Nothing outside the view writes to the atlas.
 - *Not in this part:* waves and shore (part 3); the fine depths flight-sim generates on the GPU from constraint packs
   (a game supplies `generate()` instead); shadows from the terrain onto itself.
 

@@ -13,14 +13,18 @@ export const tileSize = (m, d) => m.cells * (m.rootSpacing / 2 ** d);
 export const tilesPerSide = (m, d) => Math.ceil((2 * m.half) / tileSize(m, d));
 
 // the encoded channels of tile (d, i, j) from functions of world x, z
-export function tileChannels(m, d, i, j, { height, water = () => NaN, material = () => 0 }) {
+// (coast, phase and slope only when their functions are given)
+export function tileChannels(m, d, i, j, { height, water = () => NaN, material = () => 0, coast, phase, slope }) {
   const S = tileSamples(m), s = m.rootSpacing / 2 ** d, x0 = -m.half + i * tileSize(m, d), z0 = -m.half + j * tileSize(m, d);
   const H = new Float64Array(S * S), W = new Float64Array(S * S), M = new Uint8Array(S * S);
+  const C = coast && new Float64Array(S * S), P = phase && new Float64Array(S * S), L = slope && new Uint8Array(S * S);
   for (let l = 0; l < S; l++) for (let k = 0; k < S; k++) {
     const x = x0 + (k - m.apron) * s, z = z0 + (l - m.apron) * s, q = l * S + k;
     H[q] = height(x, z); W[q] = water(x, z); M[q] = material(x, z);
+    if (C) C[q] = coast(x, z); if (P) P[q] = phase(x, z); if (L) L[q] = slope(x, z);
   }
-  return { d, i, j, height: H, water: W, material: M, splat: new Uint8Array(S * S * 3) };
+  return { d, i, j, height: H, water: W, material: M, splat: new Uint8Array(S * S * 3),
+    ...(C && { coast: C }), ...(P && { phase: P }), ...(L && { slope: L }) };
 }
 
 // writeTileWorld({ height, water?, material?, manifest?, skip?(d, i, j) }) → { dir, manifest, cleanup() }

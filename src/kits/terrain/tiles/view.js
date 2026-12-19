@@ -12,7 +12,7 @@
 //
 // createTiledTerrainView({ source, manifest, renderer, library?, layers = 256, sse = 3.5, maxDepth, inFlight = 6,
 //   ex = 1, water = true, envMap = null, targetMs = 1000 / 60, thermal = true, retryMs = 8000 })
-//   → { group, update(camera, dt, frameMs?), heightAt(x, z), sample(x, z), setSource(source), setOverlay(texture, box),
+//   → { group, update(camera, dt, frameMs?), heightAt(x, z), sample(x, z), atlas, setSource(source), setOverlay(texture, box),
 //       setExaggeration(ex), setWireframe(on), stats(), dispose() }
 // setSource swaps in a source over the same grid (an edited or still-generating world): resident tiles keep drawing and
 // are fetched again from it, drawn tiles first and coarse before fine, each replaced in its slot when it lands, so the
@@ -295,7 +295,11 @@ export function createTiledTerrainView(opts = {}) {
   const H = arrayTex(new Float32Array(LAYER * nLayers), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
   const Wt = arrayTex(new Float32Array(LAYER * nLayers).fill(NONE), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
   const SP = arrayTex(new Uint8Array(LAYER * 4 * nLayers), S, nLayers, THREE.RGBAIntegerFormat, THREE.UnsignedByteType, 'RGBA8UI');
-  const lru = new SlotLRU(nLayers), tiles = new Map();
+  // the shore channels, for the water ([V-7]: read through view.atlas; the ground shader does not use them)
+  const CO = arrayTex(new Float32Array(LAYER * nLayers), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
+  const PH = arrayTex(new Float32Array(LAYER * nLayers).fill(NaN), S, nLayers, THREE.RedFormat, THREE.FloatType, 'R32F');
+  const SL = arrayTex(new Uint8Array(LAYER * nLayers), S, nLayers, THREE.RedIntegerFormat, THREE.UnsignedByteType, 'R8UI');
+  const lru = new SlotLRU(nLayers), tiles = new Map(), subs = new Set(), ORG = [0, 0];
   const lib = library ?? emptyLibrary(), blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
   const uniforms = { ...lib.uniforms, uH: { value: H }, uW: { value: Wt }, uSplat: { value: SP }, uEx: { value: opts.ex ?? 1 }, uSea: { value: manifest.seaLevel ?? 0 },
     uOverlay: { value: blank }, uOverlayBox: { value: new THREE.Vector4(0, 0, 1, 0) } };
@@ -363,8 +367,10 @@ export function createTiledTerrainView(opts = {}) {
     hd.set(t.height, o);
     for (let k = 0; k < LAYER; k++) { const w = t.water[k]; wd[o + k] = w === w ? w : NONE; }
     for (let k = 0; k < LAYER; k++) { sd[(o + k) * 4] = t.splat[k * 3]; sd[(o + k) * 4 + 1] = t.splat[k * 3 + 1]; sd[(o + k) * 4 + 2] = t.splat[k * 3 + 2]; sd[(o + k) * 4 + 3] = t.material[k]; }
-    for (const tex of [H, Wt, SP]) { tex.addLayerUpdate(slot); tex.needsUpdate = true; }
+    CO.image.data.set(t.coast, o); PH.image.data.set(t.phase, o); SL.image.data.set(t.slope, o);
+    for (const tex of [H, Wt, SP, CO, PH, SL]) { tex.addLayerUpdate(slot); tex.needsUpdate = true; }
     r.slot = slot; r.state = 'ready'; r.error = null;
+    for (const fn of subs) fn(t, r.d, r.i, r.j);
   };
   const pump = () => {
     const now = performance.now();
@@ -404,12 +410,16 @@ export function createTiledTerrainView(opts = {}) {
     });
     refined = sel.refined;
     draw = [];
+    const org = ORG;
     for (const n of sel.draw) {
       const r = tiles.get(key(n.d, n.ni >> 1, n.nj >> 1));
       if (r?.state !== 'ready') continue;
       n.slot = r.slot; n.ox = (n.ni & 1) * NODE; n.oz = (n.nj & 1) * NODE;
       const p = n.d > 0 ? tiles.get(key(n.d - 1, n.ni >> 2, n.nj >> 2)) : null, g = n.d > 1 ? tiles.get(key(n.d - 2, n.ni >> 3, n.nj >> 3)) : null;
       n.pslot = p?.state === 'ready' ? p.slot : -1; n.gslot = n.pslot >= 0 && g?.state === 'ready' ? g.slot : -1;
+      // the atlas handle's names ([V-7]): the node's tile, its layer and its square in world metres
+      n.i = n.ni >> 1; n.j = n.nj >> 1; n.layer = n.slot; n.size = grid.nodeSize(n.d);
+      grid.nodeOrigin(n.d, n.ni, n.nj, org); n.x0 = org[0]; n.z0 = org[1];
       draw.push(n);
       for (let d = n.d, i = n.ni >> 1, j = n.nj >> 1; d >= 0; d--, i >>= 1, j >>= 1) lru.touch(key(d, i, j), f); // keep the drawn tile and its ancestors
     }
@@ -425,11 +435,11 @@ export function createTiledTerrainView(opts = {}) {
 
     // instances
     if (draw.length > cap) alloc(Math.max(draw.length, cap * 2));
-    const cx = cam.x, cz = cam.z, org = [0, 0];
+    const cx = cam.x, cz = cam.z;
     count = draw.length;
     for (let q = 0; q < count; q++) {
-      const n = draw[q], [x0, z0] = grid.nodeOrigin(n.d, n.ni, n.nj, org);
-      attrs.iNode.array.set([x0 - cx, z0 - cz, grid.nodeSize(n.d), n.d], q * 4);
+      const n = draw[q];
+      attrs.iNode.array.set([n.x0 - cx, n.z0 - cz, n.size, n.d], q * 4);
       attrs.iTex.array.set([n.slot, n.ox, n.oz, 0], q * 4);
       attrs.iPar.array.set([n.pslot, n.gslot, n.ni & 7, n.nj & 7], q * 4);
       attrs.iMorph.array.set([n.morph[0], n.morph[1], n.pmorph[0], n.pmorph[1]], q * 4);
@@ -453,15 +463,17 @@ export function createTiledTerrainView(opts = {}) {
     }
     return null;
   };
-  // sample(x, z) → { h, w, d, splat: [A, B, share 0..1], material } from the finest resident tile (h bilinear, the rest
-  // at the nearest sample; w null where dry), or null before any tile covers it. Heights are true metres.
+  // sample(x, z) → { h, w, d, splat: [A, B, share 0..1], material, coast, phase, slope } from the finest resident tile
+  // (h bilinear, the rest at the nearest sample; w null where dry; coast metres to the shoreline, positive in water;
+  // phase NaN where the tile has none), or null before any tile covers it. Heights are true metres.
   function sample(x, z) {
     const f = finest(x, z);
     if (!f) return null;
     const { r, d, u, v } = f, k = Math.floor(u), l = Math.floor(v), fu = u - k, fv = v - l, o = r.slot * LAYER, q = o + l * S + k, Hd = H.image.data;
     const h = (Hd[q] * (1 - fu) + Hd[q + 1] * fu) * (1 - fv) + (Hd[q + S] * (1 - fu) + Hd[q + S + 1] * fu) * fv;
     const n = o + Math.round(v) * S + Math.round(u), w = Wt.image.data[n], sp = SP.image.data;
-    return { h, w: w > -1e29 ? w : null, d, splat: [sp[n * 4], sp[n * 4 + 1], sp[n * 4 + 2] / 255], material: manifest.materials?.[sp[n * 4 + 3]] ?? sp[n * 4 + 3] };
+    return { h, w: w > -1e29 ? w : null, d, splat: [sp[n * 4], sp[n * 4 + 1], sp[n * 4 + 2] / 255], material: manifest.materials?.[sp[n * 4 + 3]] ?? sp[n * 4 + 3],
+      coast: CO.image.data[n], phase: PH.image.data[n], slope: SL.image.data[n] };
   }
   const heightAt = (x, z) => sample(x, z)?.h ?? null;
 
@@ -494,7 +506,8 @@ export function createTiledTerrainView(opts = {}) {
   function dispose() {
     disposed = true;
     group.removeFromParent();
-    for (const t of [H, Wt, SP]) t.dispose();
+    for (const t of [H, Wt, SP, CO, PH, SL]) t.dispose();
+    subs.clear();
     inst.dispose(); winst.dispose(); ground.material.dispose(); sea.material.dispose();
     tiles.clear();
   }
@@ -506,5 +519,16 @@ export function createTiledTerrainView(opts = {}) {
     setWireframe(on) { ground.material.wireframe = on; },
     setSource, setOverlay,
     tilesPerSide: d => tilesPerSide(manifest, d),
+    // [V-7] the read-only atlas handle: the uploaded textures (one layer per resident tile), a tile's layer (−1 when not
+    // resident), the nodes drawn this frame (the array update() returned, reused: read it, don't keep it), the grid,
+    // and onTile(fn) → unsubscribe: fn(tile, d, i, j) for each tile as it lands from now on (the decoded tile is valid
+    // during the call only; tiles resident before the call are not replayed)
+    atlas: {
+      textures: { height: H, water: Wt, splat: SP, coast: CO, phase: PH, slope: SL },
+      layerOf: (d, i, j) => { const r = tiles.get(key(d, i, j)); return r?.state === 'ready' ? r.slot : -1; },
+      drawn: () => draw,
+      grid: manifest,
+      onTile: fn => { subs.add(fn); return () => subs.delete(fn); },
+    },
   };
 }

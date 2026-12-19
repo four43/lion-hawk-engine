@@ -185,3 +185,39 @@ test('setSource: a new world over the same grid streams in, the old tiles drawin
   v.dispose();
 });
 
+
+// [V-7]: the read-only atlas handle and sample's shore channels
+const genShore = (m = M) => (d, i, j) => encodeTile(tileChannels(m, d, i, j, { height, water, material: x => (x < 0 ? 0 : 1),
+  coast: (x, z) => 300 - Math.hypot(x, z), phase: (x, z) => (x + z) * 0.001, slope: () => 40 }), m);
+
+test('atlas handle: textures, layerOf, drawn and onTile over the fixture world (V-7)', async () => {
+  const src = createTileSource({ generate: genShore(), manifest: M, cache: 512 });
+  const v = createTiledTerrainView({ source: src, manifest: M, renderer: small, layers: 128 });
+  const seen = [];
+  const off = v.atlas.onTile((t, d, i, j) => seen.push(`${d}/${i}_${j}`));
+  await settle(v, camera(0, 400, 0));
+  for (const k of ['height', 'water', 'splat', 'coast', 'phase', 'slope']) assert.ok(v.atlas.textures[k]?.isDataArrayTexture, k);
+  const drawn = v.atlas.drawn();
+  assert.ok(drawn.length > 0);
+  for (const n of drawn) assert.equal(v.atlas.layerOf(n.d, n.i, n.j), n.layer);
+  assert.equal(v.atlas.layerOf(0, 9999, 9999), -1);
+  assert.ok(seen.length > 0, 'onTile saw the tiles as they landed');
+  off(); const before = seen.length; v.update(camera(5000, 400, 0), 1 / 60); await settle(v, camera(5000, 400, 0));
+  assert.equal(seen.length, before, 'unsubscribed');
+  assert.equal(v.atlas.grid.cells, M.cells);
+});
+
+test('sample returns coast, phase and slope from the finest resident tile (V-7)', async () => {
+  const v = createTiledTerrainView({ source: createTileSource({ generate: genShore(), manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128 });
+  await settle(v, camera(0, 400, 0));
+  const s = v.sample(0, 0);
+  assert.ok(Math.abs(s.coast - 300) < 2); assert.ok(Math.abs(s.phase) < 0.01); assert.equal(s.slope, 40);
+});
+
+test('onTile added late sees only later tiles (Review Focus 5)', async () => {
+  const v = createTiledTerrainView({ source: createTileSource({ generate: genShore(), manifest: M, cache: 512 }), manifest: M, renderer: small, layers: 128 });
+  await settle(v, camera(0, 400, 0));
+  const seen = []; v.atlas.onTile((t, d, i, j) => seen.push(d));
+  v.update(camera(0, 400, 0), 1 / 60);
+  assert.equal(seen.length, 0, 'nothing new landed');
+});

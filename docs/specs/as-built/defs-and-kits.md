@@ -279,6 +279,9 @@ The glossary lacks these terms. The terms are specific to the engine sound.
 - **B-384** The water fragment is discarded where all four samples round it are dry or the water is not above the ground. A dry sample takes the highest wet level of the four. [src/kits/terrain/tiles/view.js:197; src/kits/terrain/tiles/view.js:253; test/kits/terrain-tiles-view-e2e.test.mjs:35]
 - **B-385** `setSource` refuses a source over another grid. After it, every drawn node keeps drawing; stale drawn tiles and their ancestors are fetched first, coarse before fine, and each lands in the slot it had. [src/kits/terrain/tiles/view.js:468; src/kits/terrain/tiles/view.js:404; src/kits/terrain/tiles/view.js:351; test/kits/terrain-tiles-view.test.mjs:135]
 - **B-386** `setOverlay(texture, box)` colours the ground from the texture over `box`; `setOverlay(null)` returns to the splat. [src/kits/terrain/tiles/view.js:475; test/kits/terrain-tiles-view-e2e.test.mjs:53]
+- **B-387** `view.atlas` is a read-only handle: `textures` (`height`, `water`, `splat`, `coast`, `phase`, `slope`, one layer per resident tile), `layerOf(d, i, j)` (−1 when the tile is not resident), `drawn()` (the array the last `update()` returned, each node with `d, i, j, layer, x0, z0, size, morph`) and `grid` (the manifest). [src/kits/terrain/tiles/view.js:526; test/kits/terrain-tiles-view.test.mjs:193]
+- **B-388** `atlas.onTile(fn)` calls `fn(tile, d, i, j)` for each tile written into the atlas after the call, not for the tiles already resident, and returns an unsubscribe function. [src/kits/terrain/tiles/view.js:373; test/kits/terrain-tiles-view.test.mjs:193; test/kits/terrain-tiles-view.test.mjs:217]
+- **B-389** `sample(x, z)` also returns `coast` (metres to the shoreline, positive in water), `phase` (NaN where none) and `slope` at the nearest sample of the finest resident tile. [src/kits/terrain/tiles/view.js:476; test/kits/terrain-tiles-view.test.mjs:210]
 
 
 ### Vehicle kit: both backends
