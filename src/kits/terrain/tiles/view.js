@@ -248,7 +248,7 @@ function groundMaterial(uniforms, consts, prog = null) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + vertPars(consts) + (prog ? paintVertPars(consts) : ''))
       .replace('#include <beginnormal_vertex>', vertNormal(consts))
-      .replace('#include <begin_vertex>', vertPosition(consts) + (prog ? paintVert : ''));
+      .replace('#include <begin_vertex>', vertPosition(consts) + (prog ? paintVert(consts) : ''));
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', LIB_GLSL + (prog ? paintFrag(consts) : groundFrag(consts)) + '\nvoid main() {')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= terrainColour();');

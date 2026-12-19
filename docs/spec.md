@@ -365,7 +365,8 @@ it is generating through it, so the preview looks like the game.
   each library layer's kind (`plants`, `rock`, `snow`, `loose`, `field`, `woods`; unlisted layers are `other`):
   height blending biased by slope and hollows per kind; cliffs of `cliffLayer` on soil steeper than about 45°; plants
   dry or lush over four noise scales with dabs; woods' floor near and canopy past `canopyFrom`; rock beds and facets
-  that tilt the shading normal by `relief`; hollows darker and crests lighter; `fill` scales the indirect light. `warp`
+  that tilt the shading normal by `relief`; hollows darker and crests lighter (the hollow is a curvature read on a tile
+  at least 8 m per sample, an ancestor's for finer nodes, so it is the same at every depth); `fill` scales the indirect light. `warp`
   reads the splat through a world-space move (never at man-made, sharp layers; fading out at tile edges). `lite` drops
   the warp and the cell noise. A kind or `cliffLayer` naming a layer the library lacks throws at create. Without
   `painting` the view compiles the same program as before.

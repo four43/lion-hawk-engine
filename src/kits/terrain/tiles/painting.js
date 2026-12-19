@@ -26,19 +26,41 @@ export function paintingProgram(p, library) {
   return { defines, uniforms, key: `painted${lite ? '-lite' : ''}${warp ? '-warp' : ''}${cliff ? '-cliff' : ''}` };
 }
 
-// Vertex: how hollow the ground is (vCurv), from the node's own tile, and the node's cell (metres per sample).
-// hollow: the four heights o samples away less the centre's, over that distance (+ in a hollow, − on a crest). o is
-// about 24 m, so it is the shape of the land rather than the fine relief on it, but never past the tile's apron.
+// Vertex: how hollow the ground is (vCurv), and the node's cell (metres per sample). vCurv is a curvature: the four
+// heights o samples away less the centre's, over the baseline squared, times HOLLOW_M (+ in a hollow, − on a crest).
+// The baseline is about HOLLOW_M metres, never past the tile's apron. A node finer than HOLLOW_STEP metres per sample
+// reads its parent's or grandparent's tile instead (hollowPlan), so the fine relief does not read as hollows and every
+// depth sees the same land the same way: a level change does not step the shading. hollowAt is hollow() in JS.
+export const HOLLOW_M = 24, HOLLOW_STEP = 8;
+// hollowPlan(cell, { parent, grand }) → { level: 0 own | 1 parent | 2 grandparent, step }: the tile hollow() reads.
+export function hollowPlan(cell, { parent, grand }) {
+  if (cell >= HOLLOW_STEP || !parent) return { level: 0, step: cell };
+  if (cell * 2 >= HOLLOW_STEP || !grand) return { level: 1, step: cell * 2 };
+  return { level: 2, step: cell * 4 };
+}
+// hollowAt(h, step, A): h(dx, dz) the height dx, dz samples from the point.
+export function hollowAt(h, step, A) {
+  const o = Math.min(Math.max(HOLLOW_M / step, 1.5), A), b = o * step;
+  return (h(-o, 0) + h(o, 0) + h(0, -o) + h(0, o) - 4 * h(0, 0)) / (b * b) * HOLLOW_M;
+}
 export const paintVertPars = ({ A }) => /* glsl */`
 varying float vCurv; flat varying float vStep;
 float hollow(float layer, vec2 t, float step) {
-  float o = clamp(24.0 / step, 1.5, ${A}.0), c = hBil(layer, t);
-  return (hBil(layer, t - vec2(o, 0.0)) + hBil(layer, t + vec2(o, 0.0)) + hBil(layer, t - vec2(0.0, o)) + hBil(layer, t + vec2(0.0, o)) - 4.0 * c) / (o * step);
+  float o = clamp(${HOLLOW_M}.0 / step, 1.5, ${A}.0), c = hBil(layer, t), b = o * step;
+  return (hBil(layer, t - vec2(o, 0.0)) + hBil(layer, t + vec2(o, 0.0)) + hBil(layer, t - vec2(0.0, o)) + hBil(layer, t + vec2(0.0, o)) - 4.0 * c) / (b * b) * ${HOLLOW_M}.0;
 }
 `;
-export const paintVert = /* glsl */`
+// After vertPosition: gm is the vertex in the node's grid, and hParent/hGrand's texel offsets place it in the ancestors.
+export const paintVert = ({ A, NODE }) => /* glsl */`
 vStep = cell;
-vCurv = hollow(iTex.x, vLoc, cell) * uEx;
+{
+  float hl = iTex.x, hs = cell; vec2 ht = vLoc;
+  if (cell < ${HOLLOW_STEP}.0 && iPar.x >= 0.0) {
+    if (cell * 2.0 >= ${HOLLOW_STEP}.0 || iPar.y < 0.0) { hl = iPar.x; hs = cell * 2.0; ht = vec2(${A}.0) + mod(iPar.zw, 4.0) * ${NODE / 2}.0 + gm * 0.5; }
+    else { hl = iPar.y; hs = cell * 4.0; ht = vec2(${A}.0) + iPar.zw * ${NODE / 4}.0 + gm * 0.25; }
+  }
+  vCurv = hollow(hl, ht, hs) * uEx;
+}
 `;
 
 // Fragment (look.md § 13 in flight-sim). The splat is coarse data (layer A, layer B, B's share per sample); read plainly
