@@ -22,7 +22,7 @@ Plain JavaScript ES modules. No TypeScript, no framework, no build step for the 
 Games install the engine at a release tag:
 
 ```sh
-npm install github:four43/lion-hawk-engine#v0.18.0
+npm install github:four43/lion-hawk-engine#v0.19.0
 npm install three@^0.186.0 @dimforge/rapier3d-compat@^0.21.0
 ```
 

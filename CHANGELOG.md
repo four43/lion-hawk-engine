@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.0 — 2026-12-21
+
 - The tiled terrain view takes an optional `painting`: the painted ground from flight-sim made general, keyed by a per-layer kind table (`plants`, `rock`, `snow`, `loose`, `field`, `woods`) — a warped splat read, cliffs, dry and lush plants, woods floor and canopy, rock beds and facets, hollows and crests (a curvature read the same at every depth, from an ancestor tile for fine nodes), a painted relief and a fill gain; `lite` for low tiers. Without it the view draws as before. [V-8] (#145)
 - The tiled terrain view has a read-only `atlas` handle for a game's own water or scatter: its array textures (with `shore: true`, also the tiles' `coast`, `phase` and `slope`), `layerOf(d, i, j)`, `drawn()` (the nodes drawn this frame with their tile, layer and square), `grid`, and `onTile(fn)` for each tile as it lands. With `shore`, `sample(x, z)` also returns `coast`, `phase` and `slope`. The `phase` texture holds −1e30 where a tile has none, as `water` does; `sample` answers NaN. [V-7]
 - The tiled terrain view no longer flickers between levels: hysteresis on refinement (a node refined last frame stays refined to 1.15 × its distance), a smoothed camera velocity and frame length for the motion term, and a damped frame-time controller (1 s average, a × 1.4 deadband) that vsync jitter and single hitches no longer pump; `stats().thrash` reports an atlas too small for what is wanted. [V-2], [V-3]
